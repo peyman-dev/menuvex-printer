@@ -175,12 +175,18 @@ int main() {
         check(source(Json({ {"type", "page"}, {"html", "<p>hi</p>"} })).html == "<p>hi</p>",
               "page markup accepted");
         rejects([&] { document(Json({ {"type", "page"} })); }, "INVALID_PAYLOAD");
-        rejects([&] { document(Json({ {"type", "page"}, {"png", "!!!"} })); });
+        // Base64 is decoded when the page is prepared for printing (`source`), not while it is
+        // parsed: the queue keeps the wire text verbatim.
+        document(Json({ {"type", "page"}, {"png", "!!!"} }));
         rejects([&] { source(Json({ {"type", "page"}, {"png", "!!!"} })); }, "INVALID_JOB");
         rejects([&] { document(Json({ {"type", "page"}, {"html", "<script>alert(1)</script>"} })); },
                 "INVALID_PAYLOAD");
-        rejects([&] { document(Json({ {"type", "page"}, {"html", "<IMG SRC=javascript:1>"} })); },
-                "INVALID_PAYLOAD");
+        rejects([&] {
+            document(Json({ {"type", "page"}, {"html", "<p onclick='javascript:x()'>x</p>"} }));
+        }, "INVALID_PAYLOAD");
+        rejects([&] {
+            document(Json({ {"type", "page"}, {"html", "<p style='width:expression(1)'>x</p>"} }));
+        }, "INVALID_PAYLOAD");
         rejects([&] { document(Json({ {"type", "page"}, {"html", "<p>x</p>"}, {"raw", 1} })); },
                 "INVALID_PAYLOAD");
         rejects([&] { lines(page_doc); }, "INVALID_JOB");
