@@ -65,6 +65,22 @@ dist/legacy-installers/x64/MenuVex-Printer-Agent-Legacy-1.0.0-windows7-x64-setup
 
 The installers come from the dedicated `MenuVex Legacy (Windows 7) installer` workflow (`.github/workflows/legacy-win7-installer.yml`), which runs this script on a Windows runner: start it from **Actions → Run workflow** or open a pull request that touches `legacy-windows/**`, then download the `MenuVex-Legacy-Windows7` artifact (14-day retention). The modern `MenuVex-Installer-Windows-x64` artifact contains **only** the Windows 10/11 agent: never give a Windows 7 cashier its root setup.exe. Each legacy folder includes a checksum, manifest, import audit and redistribution licenses; the run page also lists every file with its SHA-256.
 
+### Building on Linux/macOS (no Visual Studio)
+
+`scripts/build-legacy-cross.ps1` compiles both architectures with the pinned Zig/LLVM-MinGW
+toolchain, writes the same `dist/legacy-installers/<arch>/` layout (binary, SHA-256, import audit,
+manifest) and refuses a binary whose imports match the release deny-list:
+
+```sh
+pwsh scripts/build-legacy-cross.ps1              # x86 + x64 binaries
+pwsh scripts/build-legacy-cross.ps1 -Installer   # also the NSIS setup.exe when makensis exists
+```
+
+This is a developer/test path, not the release path: it statically links the LLVM-MinGW runtime,
+which imports the `api-ms-win-crt-*` Universal CRT DLLs (present on Windows 7 SP1 only with the
+Universal CRT update, KB2999226). The MSVC candidates from the workflow are the ones distributed to
+cashiers. Neither candidate is signed.
+
 ## Compatibility guards (necessary, not sufficient)
 
 `WINVER`, `_WIN32_WINNT`, `NTDDI_VERSION` target Windows 7, subsystem is 6.01, and no WebView is linked. Installer refuses pre-Win7/SP1 and refuses x64 on a 32-bit OS. `dumpbin /imports` rejects known newer kernel/UI API imports, dynamic CRT/API-set dependencies and WebView2. This is a conservative static denylist, not a complete recursive OS API compatibility proof. Do not remove a failing guard merely to get a green build; inspect it, use a verified compatible toolchain, and test on clean Win7 images. Modern compiler/stdlib updates can change minimum OS requirements even with these defines.
