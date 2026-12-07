@@ -8,8 +8,8 @@ Standalone Tauri 2 / Rust / React agent for local USB and LAN ESC/POS printing, 
 > their own invoice template, rescale or re-wrap it; the Legacy agent can lay out the same `html`
 > with the Windows HTML engine when the image cannot be decoded. See
 > [protocol](docs/protocol.md#printing-the-page-the-website-shows) and
-> [integration](docs/integration.md#sending-the-page-the-cashier-sees). The Windows 7 installer
-> for this change is built by the `MenuVex Legacy (Windows 7) installer` workflow.
+> [integration](docs/integration.md#sending-the-page-the-cashier-sees). The Windows 7 x86/x64
+> installers for this change are built by the `MenuVex Legacy (Windows 7) installer` workflow.
 >
 > **Receipt design fix (2026-10-04):** operator reports that printed invoices no longer matched the approved template. Cause: `Document::lines()` rendered every line by plain stacking — left aligned regardless of direction, amounts split onto their own line, and separators written with `────────────────` (U+2500), which the bundled Noto Sans Arabic does not contain, so the paper showed boxes or blank lines. The design now lives in [`src-tauri/src/print/layout.rs`](src-tauri/src/print/layout.rs) and follows the MenuVex app invoice template without the logo (centered store header with address/phone, `فاکتور فروش | فیش N` slip row, date/status/order-type/table rows, a four column items table on 80 mm, Persian-digit grouped amounts with the adapter-supplied currency word, emphasised `مبلغ قابل پرداخت`, dashed note frame and the `POWERED BY MENUVEX.IR` brand line) with a Rust unit test per rule, and [`tools/receipt-preview`](tools/receipt-preview/README.md) renders before/after PNGs and checks font coverage in CI. The Legacy Windows agent was aligned to the same design (margin, pixel rules, grouped numbers, the same optional invoice fields). Physical paper acceptance on the real model is still required.
 >
