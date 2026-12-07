@@ -38,7 +38,7 @@ Every request has `version: 1`, unique correlation `requestId`, and `type`. Unkn
 | Type                 | Additional fields          | Response data                                   |
 | -------------------- | -------------------------- | ----------------------------------------------- |
 | `hello`, `ping`      | none                       | version, agentVersion                           |
-| `agent.status`       | none                       | ready, agentVersion, port, routes, serverError  |
+| `agent.status`       | none                       | ready, agentVersion, port, routes, serverError; Legacy adds `capabilities` |
 | `printers.list`      | none                       | configured printers with status                 |
 | `discover.network`   | none                       | LAN candidates `[{host, port}]` on port 9100    |
 | `printers.installed` | none                       | OS print queues `[{queueName}]` (spooler/CUPS)  |
@@ -107,6 +107,44 @@ Malformed envelopes may not have a usable requestId; server sends an uncorrelate
 The illustration is protocol documentation, not seeded order data. Total is supplied by the real business adapter (taxes/discounts may make it differ from sum of items); Agent does not recalculate business accounting. Item quantity 1–9999; unitPrice ≤900,000,000; total ≤9,000,000,000,000; max 100 items. Fractional quantities require a future version/business adapter, not silent rounding. Currency is not automatically converted.
 
 Invoices also accept **optional** app-template fields, printed only when present (additive; both agents accept them): `title` (slip title, default `فاکتور فروش`; byte limit 128), `address` (500), `phone` (64), `date` (64, passed through verbatim — the agent does not read clocks or convert calendars), `status` (128), `orderType` (128), `table` (64), `note` (500), `currency` (32, the word appended to amounts, e.g. `تومان`) and `subtotal` (integer ≤9,000,000,000,000, shown as `جمع اقلام`). The agent never invents any of them: omitted fields simply do not print, amounts stay bare without `currency`, and `subtotal` is never derived from the items.
+
+### Printing the page the website shows
+
+A `page` document carries the **finished page** instead of business semantics: `png` is that page
+rendered by the PWA at the printer's `widthDots` and base64-encoded, `html` is the same page as
+markup. The agent prints what it receives — it does not build an invoice or any other template of
+its own — so the paper cannot drift from the website design.
+
+```json
+{
+  "version": 1,
+  "requestId": "r1",
+  "type": "print",
+  "jobId": "order:1842:page",
+  "printerId": "invoice-printer",
+  "document": { "type": "page", "png": "<base64 PNG>", "html": "<div>...</div>" }
+}
+```
+
+- `png` width **must** equal the printer profile's `widthDots` (128–832, multiple of 8). The agent
+  never stretches or re-wraps a received page: a mismatch fails with `PAGE_SIZE_MISMATCH` instead of
+  printing something that only looks similar. Transparent pixels are paper white; anything below
+  brightness 160 becomes a black dot.
+- Only blank edge rows are trimmed and 32 blank rows are appended before the feed and the optional
+  cut, so the last printed line stays clear of the cutter.
+- `html` (≤1 MiB) is the fallback for a PC that cannot decode the image — the Legacy Windows 7
+  agent lays it out with the HTML engine that ships with Windows and paints it at the same dot
+  width. It may not contain `<script`, `<iframe`, `<frame`, `<object`, `<embed`, `<applet`, `<link`,
+  `<meta`, `<!--`, `javascript:`, `vbscript:`, `-moz-binding` or CSS `expression(`: the page is
+  never allowed to run code or fetch remote resources on the cashier PC.
+- At least one of `png`/`html` must be present; an empty `page` is rejected as `INVALID_JOB`.
+- The modern (Windows 10/11) agent prints `png` only and answers `PAGE_RENDER_UNAVAILABLE` when a
+  page without an image reaches it. The Legacy agent reports `capabilities: ["page"]` in
+  `agent.status`; a website may send `page` to agents that list it.
+- Limits: `png` ≤ 8 MiB base64 (a 576-dot page is typically 40–120 KiB), `html` ≤ 1 MiB, wire
+  message ≤ 12 MiB, rendered page ≤ 4096 rows. Longer pages must be split into stable part IDs.
+- Page images are stored in the agent's SQLite queue like any other document, protected by the same
+  job-ID deduplication; they are not written to the log.
 
 `receipt`: `{ "type":"receipt", "lines":["..."] }`, max 100 lines / 500 UTF-8 bytes each. Invoice store name 300 bytes, item name 300, order number 128, footer 1000. Rust byte-length limits are authoritative (JS length checks can be less restrictive for multibyte text). Rendered output ≤4096 pixel rows; longer receipts must be explicitly split into stable sub-job IDs. No raw ESC/POS or image URL variant is exposed in v1. QR/barcode/drawer are encoder APIs only, not remote hardware commands.
 

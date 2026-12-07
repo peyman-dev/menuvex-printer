@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include "html.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -165,6 +166,29 @@ int main() {
         check(spool_failure(11, {}, false).code == "SPOOLER_ERROR", "payload failure is internal");
         check(spool_failure(20, {}, false).code == "SPOOLER_REJECTED",
               "missing report is still conservative");
+        // The `page` document prints exactly the page the website designed: the agent must accept
+        // an image, or markup when no image decoder is available, and refuse anything that would
+        // let the page run code or fetch resources on the cashier PC.
+        auto page_doc = Json({ {"type", "page"}, {"png", "iVBORw0KGgo="} });
+        check(source(page_doc).png.size() == 8 && source(page_doc).html.empty(),
+              "page image accepted");
+        check(source(Json({ {"type", "page"}, {"html", "<p>hi</p>"} })).html == "<p>hi</p>",
+              "page markup accepted");
+        rejects([&] { document(Json({ {"type", "page"} })); }, "INVALID_PAYLOAD");
+        rejects([&] { document(Json({ {"type", "page"}, {"png", "!!!"} })); });
+        rejects([&] { source(Json({ {"type", "page"}, {"png", "!!!"} })); }, "INVALID_JOB");
+        rejects([&] { document(Json({ {"type", "page"}, {"html", "<script>alert(1)</script>"} })); },
+                "INVALID_PAYLOAD");
+        rejects([&] { document(Json({ {"type", "page"}, {"html", "<IMG SRC=javascript:1>"} })); },
+                "INVALID_PAYLOAD");
+        rejects([&] { document(Json({ {"type", "page"}, {"html", "<p>x</p>"}, {"raw", 1} })); },
+                "INVALID_PAYLOAD");
+        rejects([&] { lines(page_doc); }, "INVALID_JOB");
+        Json page_request = { {"version", 1}, {"requestId", "r1"}, {"type", "print"},
+                              {"printerId", "p1"}, {"jobId", "order:9:page"},
+                              {"document", page_doc} };
+        check(parse_request(page_request.dump())["document"]["type"] == "page",
+              "page document reaches the queue");
         const std::string file = "legacy-core-test.sqlite3";
         std::remove(file.c_str());
         {

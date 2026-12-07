@@ -1,7 +1,9 @@
 #include "core.hpp"
+#include "html.hpp"
 #include <algorithm>
 #include <chrono>
 #include <set>
+#include <stdexcept>
 namespace mv {
 Json Error::json() const {
     return {
@@ -178,6 +180,47 @@ static bool text(const Json &j, std::size_t max) {
     }
     return true;
 }
+// Decode standard base64. The browser sends the page image inside the JSON document, so it has to
+// be validated here rather than trusted.
+static std::vector<unsigned char> decode64(const std::string &in) {
+    auto value = [](char c) -> int {
+        if (c >= 'A' && c <= 'Z')
+            return c - 'A';
+        if (c >= 'a' && c <= 'z')
+            return c - 'a' + 26;
+        if (c >= '0' && c <= '9')
+            return c - '0' + 52;
+        if (c == '+' || c == '-')
+            return 62;
+        if (c == '/' || c == '_')
+            return 63;
+        return -1;
+    };
+    std::vector<unsigned char> out;
+    out.reserve(in.size() / 4 * 3);
+    int buffer = 0, bits = 0;
+    bool padding = false;
+    for (char c : in) {
+        if (c == '\n' || c == '\r' || c == ' ' || c == '\t')
+            continue;
+        if (c == '=') {
+            padding = true;
+            continue;
+        }
+        if (padding)
+            throw std::runtime_error("Invalid base64");
+        int v = value(c);
+        if (v < 0)
+            throw std::runtime_error("Invalid base64");
+        buffer = (buffer << 6) | v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<unsigned char>((buffer >> bits) & 0xff));
+        }
+    }
+    return out;
+}
 static bool number(const Json &j, std::int64_t min, std::int64_t max) {
     if (j.is_number_unsigned())
         return j.get<std::uint64_t>() <= static_cast<std::uint64_t>(max) &&
@@ -219,11 +262,57 @@ void document(const Json &j) {
                         number(i["quantity"], 1, 9999) && number(i["unitPrice"], 0, 900000000),
                     "Invalid item");
         }
+    } else if (j["type"] == "page") {
+        // The front end sends the finished page it shows on screen: `png` is a PNG of that page at
+        // the printer's dot width, `html` is the same page as markup for a PC whose image decoder
+        // is unavailable. The legacy agent never re-designs a receipt of its own for this document.
+        fields(j, {"type"}, {"png", "html"});
+        require(!j.contains("png") || text(j["png"], 8 * 1024 * 1024), "Invalid page image");
+        require(!j.contains("html") || text(j["html"], 1024 * 1024), "Invalid page markup");
+        const bool has_png = j.contains("png") && !j["png"].get<std::string>().empty();
+        const bool has_html = j.contains("html") && !j["html"].get<std::string>().empty();
+        require(has_png || has_html, "A page document needs an image or markup");
+        if (has_html) {
+            // Markup is laid out by the installed HTML engine on this PC: it may reference the
+            // printer it is printed on, but it must not run code or fetch anything from the network.
+            const auto &html = j["html"].get_ref<const std::string &>();
+            std::string lower;
+            lower.reserve(html.size());
+            for (char c : html)
+                lower.push_back(static_cast<char>((c >= 'A' && c <= 'Z') ? c + 32 : c));
+            for (const char *forbidden : {"<script", "javascript:", "vbscript:", "<iframe",
+                                          "<frame", "<object", "<embed", "<applet", "<link",
+                                          "<meta", "-moz-binding", "expression("}) {
+                require(lower.find(forbidden) == std::string::npos,
+                        "Page markup may not contain scripts or external resources");
+            }
+        }
     } else
         throw Error("INVALID_JOB", "Unsupported document type");
 }
+SourceRaster source(const Json &doc) {
+    document(doc);
+    if (doc["type"] != "page")
+        throw Error("INVALID_JOB", "Only a page document carries a rendered page");
+    SourceRaster out;
+    if (doc.contains("png") && !doc["png"].get<std::string>().empty()) {
+        try {
+            out.png = decode64(doc["png"].get<std::string>());
+        } catch (const std::runtime_error &) {
+            throw Error("INVALID_JOB", "The page image is not valid base64");
+        }
+        if (out.png.size() < 8)
+            throw Error("INVALID_JOB", "The page image is empty");
+    }
+    if (doc.contains("html"))
+        out.html = doc["html"].get<std::string>();
+    return out;
+}
 Json parse_request(const std::string &raw) {
-    require(raw.size() <= 128 * 1024, "Message too large");
+    // A page document carries the finished receipt image (base64 PNG) and its HTML copy, so the
+    // message bound is larger than the semantic-document one. The document itself is bounded by
+    // `document()`.
+    require(raw.size() <= 12 * 1024 * 1024, "Message too large");
     try {
         // Refuse duplicate keys as well as unknown keys, rather than accepting last-wins JSON.
         std::vector<std::set<std::string>> keys;
@@ -373,6 +462,8 @@ std::vector<std::string> lines(const Json &doc) {
     document(doc);
     if (doc["type"] == "receipt")
         return doc["lines"].get<std::vector<std::string>>();
+    if (doc["type"] == "page")
+        throw Error("INVALID_JOB", "A page document is printed from its image, not from text");
     const auto &d = doc["data"];
     // App-template projection (docs/escpos.md): optional fields print only when supplied and
     // the agent never invents business data (no local currency word or subtotal). Persian

@@ -21,6 +21,49 @@ async fn local_command(
         ::spawn_blocking(move || s.dispatch(req.command)).await
         .map_err(|_| AgentError::new("AGENT_NOT_READY", "Task failed"))?
 }
+/// Convert what a same-origin MenuVex page (or a WebView window showing it) captured to the exact
+/// dot grid of one printer profile. The page itself decides the design; this only applies the
+/// printer's own width rule: the image must be exactly `widthDots` wide and is never rescaled.
+/// Other formats are passed through so the caller can send them to the Android or Legacy agent.
+#[tauri::command]
+fn page_image_for_printer(
+    state: tauri::State<'_, Arc<State>>,
+    printer_id: String,
+    mime: String,
+    data: Vec<u8>
+) -> Result<Vec<u8>> {
+    if !matches!(
+        mime.as_str(),
+        "image/png" | "image/jpeg" | "image/webp" | "image/gif" | "image/bmp"
+    ) {
+        return Err(AgentError::new("INVALID_JOB", "Unsupported page image type"));
+    }
+    let config = state.config()?;
+    let printer = config
+        .printers
+        .iter()
+        .find(|p| p.id == printer_id)
+        .ok_or_else(|| AgentError::new("PRINTER_NOT_FOUND", "Printer not configured"))?;
+    if mime != "image/png" || data.len() > protocol::MAX_PAGE_PNG {
+        return Ok(data);
+    }
+    let image = png
+        ::Decoder::new(std::io::Cursor::new(&data))
+        .read_info()
+        .map_err(|_| AgentError::new("PAGE_IMAGE_UNREADABLE", "Cannot decode the page image"))?;
+    if image.info().width == printer.width_dots as u32 {
+        return Ok(data);
+    }
+    Err(
+        AgentError::new(
+            "PAGE_SIZE_MISMATCH",
+            &format!(
+                "Render the page at the printer's exact dot width ({}); the agent refuses to rescale it",
+                printer.width_dots
+            )
+        )
+    )
+}
 #[tauri::command]
 async fn discover_usb() -> Result<Vec<printers::discovery::DiscoveredUsb>> {
     tauri::async_runtime
@@ -103,6 +146,7 @@ fn main() {
         .invoke_handler(
             tauri::generate_handler![
                 local_command,
+                page_image_for_printer,
                 discover_usb,
                 get_config,
                 save_config,

@@ -1,7 +1,13 @@
 use serde::{ Deserialize, Serialize };
 use crate::error::{ AgentError, Result };
 pub const VERSION: u8 = 1;
-pub const MAX_MESSAGE: usize = 128 * 1024;
+/// A `page` document carries the finished receipt image and its HTML copy, so the wire limit is
+/// larger than the semantic-document limit; each document field is bounded separately.
+pub const MAX_MESSAGE: usize = 12 * 1024 * 1024;
+/// Largest accepted base64 page image (`page.png`); decoded PNGs are further bounded by rows.
+pub const MAX_PAGE_PNG: usize = 8 * 1024 * 1024;
+/// Largest accepted HTML copy of a page.
+pub const MAX_PAGE_HTML: usize = 1024 * 1024;
 pub fn valid_id(s: &str) -> bool {
     !s.is_empty() &&
         s.len() <= 128 &&
@@ -52,6 +58,14 @@ pub enum Document {
     Receipt {
         lines: Vec<String>,
     },
+    /// The finished page, exactly as the PWA shows it on screen: `png` is that page rendered at
+    /// the printer's `widthDots` and base64-encoded, `html` is the same page as markup (used by the
+    /// Legacy Windows agent when it cannot decode the image). The page is printed as received, so
+    /// the paper cannot drift from the website design. At least one field must be present.
+    Page {
+        #[serde(default)] png: String,
+        #[serde(default)] html: String,
+    },
 }
 impl Document {
     pub fn validate(&self) -> Result<()> {
@@ -85,6 +99,18 @@ impl Document {
                         ),
             Self::Receipt { lines } =>
                 !lines.is_empty() && lines.len() <= 100 && lines.iter().all(|s| text_ok(s, 500)),
+            Self::Page { png, html } => {
+                // Markup is laid out by an HTML engine on the operator's PC: it may reference the
+                // printer it prints on, but no script, frame or remote resource.
+                let lower = html.to_ascii_lowercase();
+                (!png.is_empty() || !html.is_empty()) &&
+                    png.len() <= MAX_PAGE_PNG &&
+                    html.len() <= MAX_PAGE_HTML &&
+                    ["<script", "javascript:", "vbscript:", "<iframe", "<frame", "<object",
+                        "<embed", "<applet", "<link", "<meta", "-moz-binding", "expression("]
+                        .iter()
+                        .all(|forbidden| !lower.contains(forbidden))
+            }
         };
         if valid {
             Ok(())
@@ -130,6 +156,18 @@ impl Document {
                 lines.push(d.footer.clone());
                 lines
             }
+            // Diagnostics only: a page is a picture, so there is no text projection of it.
+            Self::Page { .. } => vec!["[page]".into()],
+        }
+    }
+}
+impl Document {
+    /// Wire tag of the document (`invoice`, `receipt`, `page`).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Invoice { .. } => "invoice",
+            Self::Receipt { .. } => "receipt",
+            Self::Page { .. } => "page",
         }
     }
 }
@@ -346,6 +384,44 @@ mod tests {
             let request = serde_json::json!({"version":1,"requestId":"r1","type":command});
             assert!(parse(&request.to_string()).is_err(), "Command: {command}");
         }
+    }
+
+    #[test]
+    fn page_documents_are_the_front_end_page_only() {
+        use serde_json::json;
+        let request = |document: serde_json::Value| {
+            json!({"version":1,"requestId":"r1","type":"print","printerId":"p1",
+                "jobId":"order:1:page","document":document}).to_string()
+        };
+        // The PNG the PWA rendered (width must equal the printer profile later, not here).
+        assert!(
+            parse(
+                &request(
+                    json!({"type":"page","png":"iVBORw0KGgo=","html":"<div style=\"direction:rtl\">فاکتور</div>"})
+                )
+            )
+            .is_ok()
+        );
+        // Markup alone is accepted for the Legacy agent's fallback renderer.
+        assert!(parse(&request(json!({"type":"page","html":"<p>hi</p>"}))).is_ok());
+        // Empty page, script/frame/remote resource markup and unknown fields are refused.
+        assert!(parse(&request(json!({"type":"page"}))).is_err());
+        for html in [
+            "<script>alert(1)</script>",
+            "<iframe src='x'>",
+            "<img src=javascript:alert(1)>",
+            "<link rel=stylesheet href=https://x/y.css>",
+            "<meta http-equiv=refresh>",
+            "<object data=x>",
+        ] {
+            assert!(
+                parse(&request(json!({"type":"page","html":html}))).is_err(),
+                "Markup must not be able to run code or fetch resources: {html}"
+            );
+        }
+        assert!(parse(&request(json!({"type":"page","html":"<p>x</p>","raw":[27,64]}))).is_err());
+        let oversized = json!({"type":"page","png":"A".repeat(MAX_PAGE_PNG + 1)});
+        assert!(parse(&request(oversized)).is_err());
     }
 
     #[test]

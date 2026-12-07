@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include "html.hpp"
 #include <algorithm>
 #include <atomic>
 #include <mutex>
@@ -325,8 +326,36 @@ static int measure(HDC dc, const std::wstring &text, Analysis &a) {
         throw Error("ESC_POS_ERROR", "Cannot measure shaped text");
     return size->cx;
 }
+// A `page` document is already the finished design from the front end: decode or lay out exactly
+// that page and print it. No invoice template, heading or column layout is generated here.
+static std::vector<unsigned char> render_page(const Json &p, const Json &doc) {
+    const int width = p["widthDots"];
+    auto src = source(doc);
+    std::vector<unsigned char> rows;
+    if (!src.png.empty()) {
+        rows = raster_from_image(src.png, width);
+        if (rows.empty() && src.html.empty())
+            throw Error("PAGE_IMAGE_UNREADABLE",
+                        "The page image from the website could not be decoded on this computer and "
+                        "no HTML copy was sent. Send the page as html as well, or reinstall this "
+                        "agent (the image decoder is part of Windows).",
+                        false, false);
+    }
+    if (rows.empty()) {
+        if (src.html.empty())
+            throw Error("INVALID_JOB", "The page document has no printable content", false, false);
+        rows = raster_from_html(src.html, width);
+    }
+    const std::size_t stride = static_cast<std::size_t>(width) / 8;
+    if (rows.empty() || rows.size() % stride != 0)
+        throw Error("INVALID_JOB", "The page image is empty", false, false);
+    const int height = static_cast<int>(rows.size() / stride);
+    return raster(width, height, rows, p["cut"]);
+}
 std::vector<unsigned char> render(const Json &p, const Json &doc) {
     document(doc);
+    if (doc["type"] == "page")
+        return render_page(p, doc);
     int width = p["widthDots"], font_size = p["fontSize"], step = font_size * 2;
     const int margin = std::max(2, std::min(24, static_cast<int>(width * 0.02)));
     const int limit = width - margin * 2;

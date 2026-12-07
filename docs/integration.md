@@ -22,6 +22,36 @@ Routing is durably assigned per job in browser IndexedDB before invoking either 
 
 This ledger is scoped to one browser origin/profile. Cross-browser or multi-cashier automatic printing requires the real backend to designate one print owner and share stable routing decisions; local Agent dedup cannot coordinate independent Agents or a WebUSB transport in another profile. Keep automatic legacy fallback disabled until that ownership policy is established. Clearing site data removes the browser routing ledger; existing physical outcomes remain unknown.
 
+## Sending the page the cashier sees
+
+The invoice the cashier approves on screen is the artwork. Render it once per printer profile into
+a PNG whose width is exactly that profile's `widthDots`, and send the page itself so no agent
+re-creates a template:
+
+```ts
+const printer = (await printerAgent.getPrinters()).find((p) => p.id === printerRoute.printerId)!;
+// Fixed-width container the design is drawn into; CSS pixels are printer dots at 96 dpi.
+const canvas = await renderInvoiceToCanvas(invoice, printer.widthDots);
+await printerAgent.print({
+  jobId: `order:${order.id}:page`,
+  printerId: printer.id,
+  document: {
+    type: 'page',
+    png: canvas.toDataURL('image/png').split(',')[1], // never rescale client-side
+    html: invoiceHtml(invoice), // fallback for Windows 7 / Legacy's HTML engine
+  },
+});
+```
+
+Rules that keep the paper identical to the screen: render at the profile's exact dot width (the
+agents answer `PAGE_SIZE_MISMATCH` instead of stretching), keep the design monochrome, do not add a
+local logo, margins or headers in the agent, and send the **same** job ID on any retry. `html` must
+use inline styles and may embed small images as `data:` URLs; scripts, frames, `<link>`, `<meta>`
+and remote resources are rejected by the SDK and both agents. Old Safari/Firefox versions on
+Windows 7 may not offer `toDataURL` on a canvas built from an SVG; render directly to a canvas, or
+send `html` alone (Legacy renders it with the Windows HTML engine). Do not inline a QR as
+`<canvas>`: draw it into the main page image, or attach it as a `data:image/png` in the HTML.
+
 ## Download route
 
 Implement `/download/print-agent` in MenuVex's existing router only after real signed assets exist. Platform buttons should reference actual released, checksummed artifacts, version/architecture, and signing status. Do not generate fabricated GitHub release URLs. Simple Persian instructions: نصب کنید → Agent را باز کنید → پرینتر را یک‌بار انتخاب و آزمایش کنید → مرورگر را جفت کنید. Explain Windows driver setup and Linux administrator-assisted USB permissions; do not promise every model is zero-setup.

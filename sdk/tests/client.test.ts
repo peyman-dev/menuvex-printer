@@ -8,11 +8,41 @@ import {
   signChallenge,
   type CredentialStore,
 } from '../src/credentials';
-import { AgentError, type PrintRequest } from '../src/types';
+import { AgentError, type PrintRequest, documentSchema } from '../src/types';
 import { MigratingPrinterProvider } from '../src/providers';
 import { BrowserRoutingStore } from '../src/routing';
 vi.stubGlobal('crypto', webcrypto);
 const secret = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+describe('page documents', () => {
+  it('sends the finished page exactly as the PWA rendered it', () => {
+    const page = {
+      jobId: 'order:42:page',
+      printerId: 'p1',
+      document: {
+        type: 'page' as const,
+        png: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+        html: '<div style="direction:rtl">فاکتور</div>',
+      },
+    };
+    expect(documentSchema.parse(page.document)).toEqual(page.document);
+    // Markup alone is enough for the Legacy agent's fallback renderer.
+    expect(documentSchema.parse({ type: 'page', html: '<p>hi</p>' })).toEqual({
+      type: 'page',
+      html: '<p>hi</p>',
+    });
+    // A page without content would print nothing: rejected locally, before it reaches a queue.
+    expect(() => documentSchema.parse({ type: 'page' })).toThrow();
+    // The page is laid out by an old HTML engine on the cashier PC, never allowed to run code or
+    // pull remote resources.
+    expect(() =>
+      documentSchema.parse({ type: 'page', html: '<SCRIPT>alert(1)</SCRIPT>' }),
+    ).toThrow();
+    expect(() =>
+      documentSchema.parse({ type: 'page', html: '<img src="javascript:alert(1)">' }),
+    ).toThrow();
+    expect(() => documentSchema.parse({ type: 'page', html: '<p>x</p>', raw: [27, 64] })).toThrow();
+  });
+});
 const request: PrintRequest = {
   jobId: 'order:42:invoice',
   printerId: 'p1',

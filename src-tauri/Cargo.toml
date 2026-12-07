@@ -36,6 +36,7 @@ base64 = "0.22"
 hmac = "0.12"
 sha2 = "0.10"
 cosmic-text = "0.14.2"
+png = "0.17"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tracing-appender = "0.2"

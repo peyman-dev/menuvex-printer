@@ -42,6 +42,35 @@ export const documentSchema = z.discriminatedUnion('type', [
     }),
   }),
   z.strictObject({ type: z.literal('receipt'), lines: z.array(text(500)).min(1).max(100) }),
+  /*
+   * The finished page itself, exactly as the PWA shows it on screen: `png` is that page rendered
+   * at the printer's `widthDots` and base64-encoded, `html` is the same page as markup. The agent
+   * prints the page it receives and never rebuilds a template of its own, so the paper cannot
+   * drift from the website design. Send both when the printer agent may be the Legacy (Windows 7)
+   * build: it decodes the PNG, and falls back to laying out `html` only if the image cannot be
+   * decoded. Without `html`, an undecodable image fails the job instead of printing something
+   * different. Both fields are optional individually, but a page document must carry one of them.
+   */
+  z
+    .strictObject({
+      type: z.literal('page'),
+      png: z
+        .string()
+        .max(8 * 1024 * 1024)
+        .optional(),
+      html: z
+        .string()
+        .max(1024 * 1024)
+        .refine(
+          (s) =>
+            !/<script|javascript:|vbscript:|<iframe|<frame|<object|<embed|<applet|<link|<meta|<!--|expression\(/i.test(
+              s,
+            ),
+          'Page markup may not contain scripts or external resources',
+        )
+        .optional(),
+    })
+    .refine((d) => Boolean(d.png || d.html), 'A page document needs png or html'),
 ]);
 export const connectionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('spooler'), queueName: z.string().min(1).max(512) }),

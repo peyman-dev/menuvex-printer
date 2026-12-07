@@ -198,6 +198,7 @@ pub fn deliver(transport: &dyn Transport, printer: &Printer, bytes: &[u8]) -> Re
 mod tests {
     use super::*;
     use crate::printers::Connection;
+    use crate::protocol::MAX_PAGE_PNG;
     fn printer() -> Printer {
         Printer {
             id: "p1".into(),
@@ -251,6 +252,33 @@ mod tests {
                 .is_err()
         );
     }
+    /// A page document stores the PWA's own page image, not a locally planned invoice.
+    #[test]
+    fn page_document_is_stored_and_returned_verbatim() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = Storage::open(&d.path().join("q.db")).unwrap();
+        let png = "iVBORw0KGgo=";
+        let page = Document::Page { png: png.into(), html: "<p>x</p>".into() };
+        s.enqueue("order:page", &printer(), &page).unwrap();
+        let work = s.claim(now()).unwrap().unwrap();
+        assert_eq!(work.document, page);
+        // An identical resubmission is deduplicated; a changed page under the same ID conflicts.
+        s.finish("order:page", Ok(()), 3, now()).unwrap();
+        assert_eq!(s.enqueue("order:page", &printer(), &page).unwrap().status, "completed");
+        assert!(
+            s.enqueue(
+                "order:page",
+                &printer(),
+                &(Document::Page { png: "AAAA".into(), html: String::new() })
+            )
+            .is_err()
+        );
+        // The size bound is enforced on the stored document.
+        let too_large = Document::Page { png: "A".repeat(MAX_PAGE_PNG + 1), html: String::new() };
+        let mut other = Storage::open(&d.path().join("r.db")).unwrap();
+        assert!(other.enqueue("big", &printer(), &too_large).is_err());
+    }
+
     #[test]
     fn retry_limit_and_cancel() {
         let d = tempfile::tempdir().unwrap();

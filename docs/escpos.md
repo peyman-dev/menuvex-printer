@@ -18,6 +18,16 @@ Noto Sans Arabic Regular is embedded, including SIL Open Font License in `src-ta
 
 The renderer wraps to actual dot width and limits output to 4096 rows. It thresholds alpha at 100 (out of 255); it is not grayscale photography dithering. Paper mm is metadata, width dots controls output. Text scale uses pixels; no native Persian codepage is required. Mixed Persian/Latin numbers and punctuation must pass visual hardware acceptance.
 
+## Page documents (the website's own design)
+
+A `page` document bypasses this text pipeline entirely: `png` is the page the PWA rendered at the
+printer's `widthDots` and it is printed as received (WIC decode on Legacy, `png` crate on the modern
+agent), so the paper looks exactly like the website. Nothing is re-planned, re-wrapped or rescaled:
+a width mismatch fails with `PAGE_SIZE_MISMATCH`, only blank edge rows are trimmed, and 32 blank
+rows plus the configured cut are appended. `html` (Legacy only) is the same page as markup, laid out
+by the installed MSIE engine when the image cannot be decoded. See
+[Protocol](protocol.md#printing-the-page-the-website-shows).
+
 ## Printed design
 
 `src-tauri/src/print/layout.rs` turns a semantic document into drawing instructions; `print/mod.rs` paints them. Invoices follow the MenuVex app invoice template (deliberately **without** the logo), read right to left:

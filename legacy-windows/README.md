@@ -2,6 +2,15 @@
 
 A separate C++17 / Win32 implementation for older cashier computers. It does not replace the modern Rust/Tauri agent. No Electron, WebView2, Node.js, Rust toolchain or browser extension is required on the cashier's computer. The application uses static MSVC runtime linkage; the installer is per-user NSIS.
 
+**Page printing (the screen itself):** a `page` document is the finished page from the website
+(`png` rendered at the printer's exact dot width plus an optional `html` copy). It is decoded with
+the Windows Imaging Component and printed without any local invoice template, rescaling or
+re-wrapping, so the paper matches the page the cashier sees; only blank edge rows are trimmed and
+32 blank rows plus the configured cut are added. If the image cannot be decoded, the same page is
+laid out by the installed HTML engine (MSIE, no WebView2) at the same dot width — never re-designed.
+Scripts, frames and remote resources are refused. `agent.status` advertises `capabilities:
+["page"]`. The semantic `invoice`/`receipt` documents still exist for older websites.
+
 **Status: source implementation / supervised test candidate. A successful Windows Server 2022 CI build is not a Windows 7 compatibility certificate.** Actual Windows 7 SP1 x86/x64, the specific cashier printer/driver, Persian output and old-browser integration must pass acceptance before nationwide rollout. The installer is not signed. Never download replacement KERNEL32 DLLs or disable OS security.
 
 ## What is implemented
@@ -11,6 +20,9 @@ A separate C++17 / Win32 implementation for older cashier computers. It does not
 - Windows RAW spooler transport using OpenPrinter/StartDocPrinter/WritePrinter. Printer drivers must pass ESC/POS unchanged; do not use XPS/host-based-only drivers. No WinUSB driver replacement is performed.
 - Direct LAN TCP/9100 transport (Winsock2) to a private RFC1918 IPv4 with a configurable port and deadlines, mirroring the modern Agent's rules (no DNS, public, loopback or link-local). A per-printer connection-type selector chooses a Windows queue or a LAN IP, plus a "check connection" probe.
 - SQLite WAL + FULL sync, immutable profile snapshots, unique logical IDs, 256-active-job cap, FIFO per printer, crash recovery, safe pre-submission retries, no automatic replay after uncertain submission.
+- `page` document (PNG rendered by the website at `widthDots`, optional HTML fallback) printed
+  as received: WIC decode → 1-bit dots → bounded GS v 0 stripes → feed + optional cut. No local
+  template, no rescaling; a width mismatch fails with `PAGE_SIZE_MISMATCH`.
 - Semantic invoice/receipt → bundled Noto Sans Arabic + Uniscribe shaping/BiDi + GDI raster → bounded GS v 0 ESC/POS stripes. Paper mm, actual dots, copies, font size and cutter configurable locally. The printed design follows the modern Agent: a 2% side margin, Persian lines on the right margin and number-only lines on the left margin (a line's direction is decided by its first strong character), solid **pixel** separator rules instead of a dashed font line, and thousands-separated amounts (`240000` → `240,000`, presentation only — no conversion). Invoice items keep the stacked `name` then `quantity × unit price = line amount` form, so the cashier can still check the arithmetic on paper. The optional app-template invoice fields (`title`, `address`, `phone`, `date`, `status`, `orderType`, `table`, `note`, `currency`, `subtotal`) are accepted with the same limits as the modern agent and printed as plain labelled lines when present; nothing is invented locally. See [the design section](../docs/escpos.md#printed-design); the modern Agent is the reference implementation and the preview tool mirrors it.
 - Loopback-only WebSocket v1, exact Origin/Host/path checks, mutual HMAC-SHA256 handshake using BCrypt, 256-bit Credential Manager key, local reveal/rotation, size/rate/authentication limits and events/resync. No browser-origin configuration mutation.
 - Isolated spooler child process with a 60s parent deadline. A blocked driver cannot block the WebSocket thread. The child writes a tiny progress file (`payload-*.status`: `stage`, `win32`) next to its private payload, so the parent classifies the result honestly instead of calling everything ambiguous:

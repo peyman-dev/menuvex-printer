@@ -2,6 +2,15 @@
 
 Standalone Tauri 2 / Rust / React agent for local USB and LAN ESC/POS printing, with a typed MenuVex PWA SDK. **No Electron, browser WebUSB access, public hardware listener, or simulated production printers.**
 
+> **Page printing (website design wins):** an invoice can now be sent as the page itself —
+> `document: { type: "page", png, html }` — rendered by the PWA at the printer's exact `widthDots`.
+> Both agents print that image as received (trim blank edges, feed, optional cut) and never build
+> their own invoice template, rescale or re-wrap it; the Legacy agent can lay out the same `html`
+> with the Windows HTML engine when the image cannot be decoded. See
+> [protocol](docs/protocol.md#printing-the-page-the-website-shows) and
+> [integration](docs/integration.md#sending-the-page-the-cashier-sees). The Windows 7 installer
+> for this change is built by the `MenuVex Legacy (Windows 7) installer` workflow.
+>
 > **Receipt design fix (2026-10-04):** operator reports that printed invoices no longer matched the approved template. Cause: `Document::lines()` rendered every line by plain stacking — left aligned regardless of direction, amounts split onto their own line, and separators written with `────────────────` (U+2500), which the bundled Noto Sans Arabic does not contain, so the paper showed boxes or blank lines. The design now lives in [`src-tauri/src/print/layout.rs`](src-tauri/src/print/layout.rs) and follows the MenuVex app invoice template without the logo (centered store header with address/phone, `فاکتور فروش | فیش N` slip row, date/status/order-type/table rows, a four column items table on 80 mm, Persian-digit grouped amounts with the adapter-supplied currency word, emphasised `مبلغ قابل پرداخت`, dashed note frame and the `POWERED BY MENUVEX.IR` brand line) with a Rust unit test per rule, and [`tools/receipt-preview`](tools/receipt-preview/README.md) renders before/after PNGs and checks font coverage in CI. The Legacy Windows agent was aligned to the same design (margin, pixel rules, grouped numbers, the same optional invoice fields). Physical paper acceptance on the real model is still required.
 >
 > **Delivery status (2026-09-17): implementation / native validation pending, not a certified production release.** The original repository contained only its title README. The MenuVex PWA is not in this checkout. Integration with its order events, legacy WebUSB function, and `/download/print-agent` is intentionally not fabricated. The owner selected a standalone Agent + SDK scope.
@@ -15,6 +24,9 @@ Standalone Tauri 2 / Rust / React agent for local USB and LAN ESC/POS printing, 
 - OS print-queue (spooler) transport on every platform — Windows `winspool` RAW, CUPS `lp -o raw` on Linux/macOS — so a USB printer prints through its **already installed vendor driver**; no libusb/libusbK driver replacement needed. `printers.installed` lists the queues for one-click setup. Direct USB Printer Class discovery and bulk transfer through `rusb`/libusb remain available for driverless setups.
 - Manual private IPv4 LAN setup, TCP/9100 with configurable port and deadlines, plus `discover.network` LAN auto-discovery (the UI's «جستجوی شبکه») so the operator just picks a found IP.
 - SQLite WAL persistent jobs, unique IDs, atomic claims, crash recovery, persistent deduplication, cancellation, capped retries and one-click `queue.clear` (cancel queued + delete history, never the printing job). Ambiguous transfers **never automatically replay**.
+- Semantic invoice/receipt documents, **or the finished page from the PWA** (`page` document:
+  base64 PNG at the profile's exact dot width, optional HTML fallback) → ESC/POS raster, printed as
+  received. The page path is the one that guarantees the paper matches the website design.
 - Semantic invoice/receipt documents → Rust Arabic shaping/BiDi/rasterization → ESC/POS. Bundled OFL Noto Sans Arabic; configurable actual dot width, paper size, font size, copies, cutter. Persian receipts use a right-to-left design (amounts on the left margin, pixel separators, emphasised store name and total); `npm run preview:receipt` renders before/after PNG previews of that design without a printer, see [ESC/POS](docs/escpos.md#printed-design).
 - Local printer/profile/routing configuration, independent test print, queue UI, status events, system tray, close-to-hide, optional default-on autostart.
 - SDK reconnect, response validation, subscriptions, migration adapters, durable browser routing and optional React provider.

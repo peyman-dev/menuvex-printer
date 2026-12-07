@@ -70,6 +70,10 @@ std::wstring failure_hint(const std::string &code) {
     if (base == "INVALID_JOB" || base == "ESC_POS_ERROR")
         return L"سند برای چاپ مناسب نیست (طول/عرض/قلم). سفارش را به بخش‌های کوچک‌تر تقسیم کنید "
                L"یا عرض چاپ و اندازهٔ قلم را بررسی کنید.";
+    if (base == "PAGE_IMAGE_UNREADABLE" || base == "HTML_RENDER_UNAVAILABLE")
+        return L"صفحه‌ای که سایت فرستاده در این رایانه قابل تبدیل به تصویر چاپی نبود و هیچ چیز "
+               L"چاپ نشده است. سایت را به‌روزرسانی کنید تا صفحه را هم به شکل تصویر و هم HTML "
+               L"بفرستد، یا برنامه را دوباره نصب کنید.";
     if (base == "FONT_UNAVAILABLE")
         return L"قلم فارسی بارگذاری نشد. برنامه را دوباره نصب/اجرا کنید.";
     return L"";
