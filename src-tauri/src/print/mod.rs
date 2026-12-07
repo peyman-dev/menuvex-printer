@@ -182,7 +182,7 @@ impl Renderer {
             return Err(
                 AgentError::new(
                     "PAGE_RENDER_UNAVAILABLE",
-                    "This Windows 10/11 agent prints page documents from their PNG image. Update the website to send page.png, or use the Legacy agent for this printer."
+                    "This agent prints a page document from its PNG image. Send page.png, or send raw ESC/POS on this printer."
                 )
             );
         }
@@ -201,7 +201,7 @@ impl Renderer {
             return Err(
                 AgentError::new(
                     "PAGE_SIZE_MISMATCH",
-                    "Page image width must equal the printer's exact dot width; the agent never rescales a received page."
+                    "Page image width must equal the printer's dot width; a received page is never rescaled."
                 )
             );
         }
