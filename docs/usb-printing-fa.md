@@ -34,6 +34,18 @@ Agent قدیمی (Legacy) روی «ویندوز ۷ SP1 و جدیدتر» اجر�
 document: { type: 'escpos', data: base64(sameBytesAsLan) }   // یا commands: [27, 64, ...]
 ```
 
+در SDK تابع آمادهٔ `escposDocument(bytes)` همین کار را می‌کند:
+
+```ts
+import { escposDocument } from '@menuvex/printer-agent';
+
+await printerAgent.print({
+  jobId: `order:${order.id}:raw`,
+  printerId: printer.id,
+  document: escposDocument(sameBytesAsLan), // همان بایت‌های مسیر LAN/9100
+});
+```
+
 Agent این بایت‌ها را بدون هیچ تغییری (بدون initialize/feed/cut اضافه و بدون تغییر قلم) به صف ویندوز
 می‌دهد، پس کاغذ USB و LAN یکسان می‌شود. حداکثر ۱ مگابایت و باید با یک فرمان شناخته‌شدهٔ ESC/POS شروع
 شود؛ وگرنه کار با `RAW_ESC_POS_INVALID` رد می‌شود و هیچ چیز چاپ نمی‌شود. در پنجرهٔ Agent نوع سند هر

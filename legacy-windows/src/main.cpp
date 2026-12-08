@@ -467,7 +467,9 @@ struct App {
             SendMessageW(control(Installed), CB_SETCURSEL, 0, 0);
         if (!selected.empty())
             select();
-        set(Status, L"صف پرینتر ESC/POS را انتخاب کنید؛ وجود صف به معنی آماده بودن چاپگر نیست.");
+        set(Status,
+            L"صف پرینتر ESC/POS را انتخاب کنید؛ وجود صف به معنی آماده بودن چاپگر نیست. "
+            L"اگر فیش فرق دارد، نوع سند کنار هر کار در صف را ببینید.");
     }
     void layout_connection() {
         bool network = static_cast<int>(SendMessageW(control(ConnType), CB_GETCURSEL, 0, 0)) == 1;
@@ -716,8 +718,9 @@ void create_ui(HWND w) {
     control(w, L"EDIT", L"", SecretBox, 232, 470, 470, 30, ES_READONLY | ES_AUTOHSCROLL);
     control(w, L"BUTTON", L"لغو اتصال مرورگرها", Rotate, 716, 470, 234, 30, WS_TABSTOP);
     control(w, L"STATIC",
-            L"صف چاپ — «ارسال شد» یعنی تحویل بایت‌ها به پرینتر، نه تأیید چاپ کاغذ. نتیجهٔ نامشخص را "
-            L"پیش از چاپ مجدد بررسی کنید.",
+            L"صف چاپ — ستون نوع سند: page/escpos یعنی همان طرح سایت چاپ می‌شود؛ invoice یعنی "
+            L"برنامه خودش فیش را می‌چیند. «ارسال شد» یعنی تحویل بایت‌ها به پرینتر، نه تأیید چاپ "
+            L"کاغذ. نتیجهٔ نامشخص را پیش از چاپ مجدد بررسی کنید.",
             0, 20, 520, 930, 34);
     control(w, L"LISTBOX", L"", QueueList, 20, 560, 930, 150,
             LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL);

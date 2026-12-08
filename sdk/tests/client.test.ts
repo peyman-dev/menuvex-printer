@@ -8,7 +8,7 @@ import {
   signChallenge,
   type CredentialStore,
 } from '../src/credentials';
-import { AgentError, type PrintRequest, documentSchema } from '../src/types';
+import { AgentError, type PrintRequest, documentSchema, escposDocument } from '../src/types';
 import { MigratingPrinterProvider } from '../src/providers';
 import { BrowserRoutingStore } from '../src/routing';
 vi.stubGlobal('crypto', webcrypto);
@@ -59,6 +59,21 @@ describe('raw ESC/POS documents', () => {
     expect(() =>
       documentSchema.parse({ type: 'escpos', commands: [27, 64], drawer: true }),
     ).toThrow();
+  });
+});
+
+describe('escposDocument', () => {
+  it('base64-encodes the byte stream the LAN printer receives', () => {
+    // Same bytes the site writes to host:9100, so the agent can forward them verbatim.
+    const bytes = [27, 64, 27, 97, 1, 29, 118, 48, 0, 1, 0, 1, 0, 0xff, 27, 100, 3];
+    const document = escposDocument(bytes);
+    expect(document.type).toBe('escpos');
+    expect(atob(document.data)).toBe(String.fromCharCode(...bytes));
+    expect(documentSchema.parse(document)).toEqual(document);
+    // A large raster receipt is chunked, not spread into one oversized call.
+    const raster = new Uint8Array(70000).fill(0xaa);
+    expect(atob(escposDocument(raster).data).length).toBe(raster.length);
+    expect(() => escposDocument([])).toThrow();
   });
 });
 

@@ -167,6 +167,23 @@ export const queueClearResultSchema = z.object({
   cancelled: z.number().int(),
   removed: z.number().int(),
 });
+/**
+ * Wrap the exact ESC/POS bytes the website already sends to a LAN printer (TCP/9100) so a USB or
+ * Windows-queue printer prints the identical receipt. The agent forwards the bytes verbatim: no
+ * re-rendering, no font substitution and no added initialize/feed/cut. Use this instead of
+ * `invoice` whenever the app owns the receipt design — it is the only document that keeps USB and
+ * LAN paper identical without rendering a `page` image.
+ */
+export function escposDocument(bytes: Uint8Array | number[]): { type: 'escpos'; data: string } {
+  const all = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+  if (all.length === 0) throw new AgentError('INVALID_DOCUMENT', 'A raw document needs bytes');
+  let binary = '';
+  // Chunked so a large raster receipt does not overflow the argument list of String.fromCharCode.
+  for (let i = 0; i < all.length; i += 0x8000) {
+    binary += String.fromCharCode(...all.subarray(i, i + 0x8000));
+  }
+  return { type: 'escpos', data: btoa(binary) };
+}
 export type PrintDocument = z.input<typeof documentSchema>;
 export type PrintRequest = z.input<typeof printRequestSchema>;
 export type PrintJob = z.infer<typeof jobSchema>;
