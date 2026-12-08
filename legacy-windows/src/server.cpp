@@ -31,7 +31,7 @@ struct Server::Impl {
                 out += "...";
                 break;
             }
-            out += (c >= 0x20 && c < 0x7f) ? static_cast<char>(c) : '?';
+            out += ((c >= 0x20 && c < 0x7f) ? static_cast<char>(c) : '?');
         }
         return out;
     }
@@ -48,7 +48,10 @@ struct Server::Impl {
         ws.clear_access_channels(websocketpp::log::alevel::all);
         ws.clear_error_channels(websocketpp::log::elevel::all);
         ws.init_asio();
-        ws.set_max_message_size(128 * 1024);
+        // A page document carries the finished receipt image (base64 PNG) plus its HTML copy, so the
+        // frame limit is larger than the semantic-document limit. parse_request() still bounds the
+        // document itself.
+        ws.set_max_message_size(12 * 1024 * 1024);
         ws.set_open_handshake_timeout(5000);
         ws.set_close_handshake_timeout(2000);
         ws.set_pong_timeout(5000);
@@ -155,6 +158,10 @@ struct Server::Impl {
             auto c = store.config();
             return {{"ready", ready.load() && worker_ok.load()},
                     {"agentVersion", "1.0.0"},
+                    // Feature discovery for the website: only an agent that lists `page` may be
+                    // sent a pre-rendered page document, and only one that lists `escpos` may be
+                    // sent the website's own ESC/POS bytes. Older websites ignore the extra field.
+                    {"capabilities", Json::array({"page", "escpos"})},
                     {"port", c["port"]},
                     {"routes", c["routes"]},
                     {"serverError", worker_ok.load()

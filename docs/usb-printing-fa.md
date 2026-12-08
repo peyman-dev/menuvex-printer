@@ -20,6 +20,38 @@ Agent قدیمی (Legacy) روی «ویندوز ۷ SP1 و جدیدتر» اجر�
 | لینوکس       | USB مستقیم libusb + مجوز udev                | Agent مدرن                         |
 | مک           | USB مستقیم libusb + دسترسی USB/Keychain      | Agent مدرن                         |
 
+## چرا فیش USB با فیش LAN فرق داشت؟
+
+فیشی که روی کاغذ می‌بینید همان چیزی است که سایت فرستاده؛ Agent طرح خودش را نمی‌سازد، اما فقط وقتی
+که سند از نوع «صفحهٔ آماده» (`page`) یا «بایت‌های آمادهٔ ESC/POS» (`escpos`) باشد. اگر سایت برای
+پرینتر USB فقط اطلاعات فاکتور (`invoice`) بفرستد، Agent ناچار همان فاکتور را با طرح سادهٔ خودش
+می‌چیند — همین «فیش زشت و متفاوت» است. مسیر LAN درست است چون سایت همان بایت‌های آماده را روی
+پورت ۹۱۰۰ می‌فرستد.
+
+راه‌حل: سایت باید برای پرینتر USB هم **همان بایت‌هایی** را بفرستد که برای LAN می‌فرستد:
+
+```ts
+document: { type: 'escpos', data: base64(sameBytesAsLan) }   // یا commands: [27, 64, ...]
+```
+
+در SDK تابع آمادهٔ `escposDocument(bytes)` همین کار را می‌کند:
+
+```ts
+import { escposDocument } from '@menuvex/printer-agent';
+
+await printerAgent.print({
+  jobId: `order:${order.id}:raw`,
+  printerId: printer.id,
+  document: escposDocument(sameBytesAsLan), // همان بایت‌های مسیر LAN/9100
+});
+```
+
+Agent این بایت‌ها را بدون هیچ تغییری (بدون initialize/feed/cut اضافه و بدون تغییر قلم) به صف ویندوز
+می‌دهد، پس کاغذ USB و LAN یکسان می‌شود. حداکثر ۱ مگابایت و باید با یک فرمان شناخته‌شدهٔ ESC/POS شروع
+شود؛ وگرنه کار با `RAW_ESC_POS_INVALID` رد می‌شود و هیچ چیز چاپ نمی‌شود. در پنجرهٔ Agent نوع سند هر
+کار (`invoice` / `receipt` / `page` / `escpos`) کنار آن نوشته می‌شود تا همین موضوع روی صندوق قابل
+بررسی باشد. جزئیات: [`protocol.md`](protocol.md#printing-exactly-the-bytes-the-website-already-prints).
+
 ## ویندوز ۷ (Agent قدیمی / Legacy)
 
 1. پرینتر USB را وصل کنید و درایور کارخانه‌ای آن را نصب کنید (تست چاپ خود ویندوز باید کار کند).

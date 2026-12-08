@@ -42,6 +42,56 @@ export const documentSchema = z.discriminatedUnion('type', [
     }),
   }),
   z.strictObject({ type: z.literal('receipt'), lines: z.array(text(500)).min(1).max(100) }),
+  /*
+   * The finished page itself, exactly as the PWA shows it on screen: `png` is that page rendered
+   * at the printer's `widthDots` and base64-encoded, `html` is the same page as markup. The agent
+   * prints the page it receives and never rebuilds a template of its own, so the paper cannot
+   * drift from the website design. Send both when the printer agent may be the Legacy (Windows 7)
+   * build: it decodes the PNG, and falls back to laying out `html` only if the image cannot be
+   * decoded. Without `html`, an undecodable image fails the job instead of printing something
+   * different. Both fields are optional individually, but a page document must carry one of them.
+   */
+  z
+    .strictObject({
+      type: z.literal('page'),
+      png: z
+        .string()
+        .max(8 * 1024 * 1024)
+        .optional(),
+      html: z
+        .string()
+        .max(1024 * 1024)
+        .refine(
+          (s) =>
+            !/<script|javascript:|vbscript:|<iframe|<frame|<object|<embed|<applet|<link|<meta|<!--|expression\(/i.test(
+              s,
+            ),
+          'Page markup may not contain scripts or external resources',
+        )
+        .optional(),
+    })
+    .refine((d) => Boolean(d.png || d.html), 'A page document needs png or html'),
+  /*
+   * The website's own ESC/POS byte stream, forwarded **verbatim**: no rendering, no font
+   * substitution, no added initialize/feed/cut. This is the document MenuVex already sends to a
+   * LAN printer over 9100; sending the same bytes to the local agent makes a spooler/USB printer
+   * print the identical receipt instead of an agent-designed one. `commands` carries short command
+   * sequences, `data` the base64 of the rest (raster receipts are much smaller this way).
+   */
+  z
+    .strictObject({
+      type: z.literal('escpos'),
+      commands: z
+        .array(z.number().int().min(0).max(255))
+        .max(16 * 1024)
+        .optional(),
+      data: z
+        .string()
+        // Base64 expansion of the agents' 1 MiB decoded ESC/POS limit.
+        .max(1_398_104)
+        .optional(),
+    })
+    .refine((d) => Boolean(d.commands?.length || d.data), 'A raw document needs commands or data'),
 ]);
 export const connectionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('spooler'), queueName: z.string().min(1).max(512) }),
@@ -117,6 +167,23 @@ export const queueClearResultSchema = z.object({
   cancelled: z.number().int(),
   removed: z.number().int(),
 });
+/**
+ * Wrap the exact ESC/POS bytes the website already sends to a LAN printer (TCP/9100) so a USB or
+ * Windows-queue printer prints the identical receipt. The agent forwards the bytes verbatim: no
+ * re-rendering, no font substitution and no added initialize/feed/cut. Use this instead of
+ * `invoice` whenever the app owns the receipt design — it is the only document that keeps USB and
+ * LAN paper identical without rendering a `page` image.
+ */
+export function escposDocument(bytes: Uint8Array | number[]): { type: 'escpos'; data: string } {
+  const all = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes);
+  if (all.length === 0) throw new AgentError('INVALID_DOCUMENT', 'A raw document needs bytes');
+  let binary = '';
+  // Chunked so a large raster receipt does not overflow the argument list of String.fromCharCode.
+  for (let i = 0; i < all.length; i += 0x8000) {
+    binary += String.fromCharCode(...all.subarray(i, i + 0x8000));
+  }
+  return { type: 'escpos', data: btoa(binary) };
+}
 export type PrintDocument = z.input<typeof documentSchema>;
 export type PrintRequest = z.input<typeof printRequestSchema>;
 export type PrintJob = z.infer<typeof jobSchema>;

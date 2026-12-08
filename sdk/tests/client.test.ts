@@ -8,11 +8,75 @@ import {
   signChallenge,
   type CredentialStore,
 } from '../src/credentials';
-import { AgentError, type PrintRequest } from '../src/types';
+import { AgentError, type PrintRequest, documentSchema, escposDocument } from '../src/types';
 import { MigratingPrinterProvider } from '../src/providers';
 import { BrowserRoutingStore } from '../src/routing';
 vi.stubGlobal('crypto', webcrypto);
 const secret = btoa(String.fromCharCode(...new Uint8Array(32).fill(7)));
+describe('page documents', () => {
+  it('sends the finished page exactly as the PWA rendered it', () => {
+    const page = {
+      jobId: 'order:42:page',
+      printerId: 'p1',
+      document: {
+        type: 'page' as const,
+        png: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+        html: '<div style="direction:rtl">فاکتور</div>',
+      },
+    };
+    expect(documentSchema.parse(page.document)).toEqual(page.document);
+    // Markup alone is enough for the Legacy agent's fallback renderer.
+    expect(documentSchema.parse({ type: 'page', html: '<p>hi</p>' })).toEqual({
+      type: 'page',
+      html: '<p>hi</p>',
+    });
+    // A page without content would print nothing: rejected locally, before it reaches a queue.
+    expect(() => documentSchema.parse({ type: 'page' })).toThrow();
+    // The page is laid out by an old HTML engine on the cashier PC, never allowed to run code or
+    // pull remote resources.
+    expect(() =>
+      documentSchema.parse({ type: 'page', html: '<SCRIPT>alert(1)</SCRIPT>' }),
+    ).toThrow();
+    expect(() =>
+      documentSchema.parse({ type: 'page', html: '<img src="javascript:alert(1)">' }),
+    ).toThrow();
+    expect(() => documentSchema.parse({ type: 'page', html: '<p>x</p>', raw: [27, 64] })).toThrow();
+  });
+});
+describe('raw ESC/POS documents', () => {
+  it('carries the website bytes the LAN printer already prints', () => {
+    const document = { type: 'escpos' as const, commands: [27, 64, 29, 86, 0] };
+    expect(documentSchema.parse(document)).toEqual(document);
+    expect(documentSchema.parse({ type: 'escpos', data: 'G0A=' })).toEqual({
+      type: 'escpos',
+      data: 'G0A=',
+    });
+    // A raw document with no bytes would print nothing: rejected before it reaches a queue.
+    expect(() => documentSchema.parse({ type: 'escpos' })).toThrow();
+    expect(() => documentSchema.parse({ type: 'escpos', commands: [] })).toThrow();
+    // Byte values and the document shape stay bounded.
+    expect(() => documentSchema.parse({ type: 'escpos', commands: [256] })).toThrow();
+    expect(() =>
+      documentSchema.parse({ type: 'escpos', commands: [27, 64], drawer: true }),
+    ).toThrow();
+  });
+});
+
+describe('escposDocument', () => {
+  it('base64-encodes the byte stream the LAN printer receives', () => {
+    // Same bytes the site writes to host:9100, so the agent can forward them verbatim.
+    const bytes = [27, 64, 27, 97, 1, 29, 118, 48, 0, 1, 0, 1, 0, 0xff, 27, 100, 3];
+    const document = escposDocument(bytes);
+    expect(document.type).toBe('escpos');
+    expect(atob(document.data)).toBe(String.fromCharCode(...bytes));
+    expect(documentSchema.parse(document)).toEqual(document);
+    // A large raster receipt is chunked, not spread into one oversized call.
+    const raster = new Uint8Array(70000).fill(0xaa);
+    expect(atob(escposDocument(raster).data).length).toBe(raster.length);
+    expect(() => escposDocument([])).toThrow();
+  });
+});
+
 const request: PrintRequest = {
   jobId: 'order:42:invoice',
   printerId: 'p1',

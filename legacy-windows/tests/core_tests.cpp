@@ -1,4 +1,5 @@
 #include "core.hpp"
+#include "html.hpp"
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
@@ -165,6 +166,71 @@ int main() {
         check(spool_failure(11, {}, false).code == "SPOOLER_ERROR", "payload failure is internal");
         check(spool_failure(20, {}, false).code == "SPOOLER_REJECTED",
               "missing report is still conservative");
+        // The `page` document prints exactly the page the website designed: the agent must accept
+        // an image, or markup when no image decoder is available, and refuse anything that would
+        // let the page run code or fetch resources on the cashier PC.
+        auto page_doc = Json({ {"type", "page"}, {"png", "iVBORw0KGgo="} });
+        check(source(page_doc).png.size() == 8 && source(page_doc).html.empty(),
+              "page image accepted");
+        check(source(Json({ {"type", "page"}, {"html", "<p>hi</p>"} })).html == "<p>hi</p>",
+              "page markup accepted");
+        rejects([&] { document(Json({ {"type", "page"} })); }, "INVALID_PAYLOAD");
+        // Base64 is decoded when the page is prepared for printing (`source`), not while it is
+        // parsed: the queue keeps the wire text verbatim.
+        document(Json({ {"type", "page"}, {"png", "!!!"} }));
+        rejects([&] { source(Json({ {"type", "page"}, {"png", "!!!"} })); }, "INVALID_JOB");
+        rejects([&] { document(Json({ {"type", "page"}, {"html", "<script>alert(1)</script>"} })); },
+                "INVALID_PAYLOAD");
+        rejects([&] {
+            document(Json({ {"type", "page"}, {"html", "<p onclick='javascript:x()'>x</p>"} }));
+        }, "INVALID_PAYLOAD");
+        rejects([&] {
+            document(Json({ {"type", "page"}, {"html", "<p style='width:expression(1)'>x</p>"} }));
+        }, "INVALID_PAYLOAD");
+        rejects([&] { document(Json({ {"type", "page"}, {"html", "<p>x</p>"}, {"raw", 1} })); },
+                "INVALID_PAYLOAD");
+        rejects([&] { lines(page_doc); }, "INVALID_JOB");
+        // Raw ESC/POS from the website is the same byte stream the site sends to a LAN printer, so
+        // it is transported verbatim: no template, no added initialize/feed/cut.
+        auto raw = Json({ {"type", "escpos"}, {"commands", {27, 64, 27, 97, 1}} });
+        auto raw_bytes_value = escpos_bytes(raw);
+        check(raw_bytes_value == std::vector<unsigned char>({27, 64, 27, 97, 1}),
+              "raw bytes preserved verbatim");
+        check(escpos_bytes(Json({ {"type", "escpos"}, {"commands", {29, 86, 0}},
+                                  {"data", "G0A="} })) ==
+                  std::vector<unsigned char>({29, 86, 0, 27, 64}),
+              "commands precede decoded data");
+        check(website_document(raw) && website_document(page_doc) &&
+                  !website_document(receipt()) && !website_document(invoice),
+              "website documents are identified");
+        document(raw);
+        rejects([&] { lines(raw); }, "INVALID_JOB");
+        rejects([&] { document(Json({ {"type", "escpos"} })); }, "INVALID_PAYLOAD");
+        rejects([&] { document(Json({ {"type", "escpos"}, {"commands", {300}}})); },
+                "INVALID_PAYLOAD");
+        rejects([&] { document(Json({ {"type", "escpos"}, {"commands", {27, 64}}, {"raw", 1}})); },
+                "INVALID_PAYLOAD");
+        rejects([&] { escpos_bytes(Json({ {"type", "escpos"}, {"data", "not base64!!"} })); },
+                "RAW_ESC_POS_INVALID");
+        rejects([&] { escpos_bytes(Json({ {"type", "escpos"}, {"commands", std::vector<int>{}}})); },
+                "RAW_ESC_POS_INVALID");
+        // A byte stream that does not start with a printer command is refused instead of being
+        // handed to the spooler as an arbitrary binary document.
+        rejects([&] { escpos_bytes(Json({ {"type", "escpos"}, {"commands", {65, 66, 67}}})); },
+                "RAW_ESC_POS_INVALID");
+        rejects([&] { escpos_bytes(Json({ {"type", "escpos"}, {"commands", {27, 64}},
+                                          {"data", std::string(1400000, 'A')} })); },
+                "RAW_PAYLOAD_TOO_LARGE");
+        Json raw_request = { {"version", 1}, {"requestId", "r1"}, {"type", "print"},
+                             {"printerId", "p1"}, {"jobId", "order:9:raw"},
+                             {"document", raw} };
+        check(parse_request(raw_request.dump())["document"]["type"] == "escpos",
+              "raw document reaches the queue");
+        Json page_request = { {"version", 1}, {"requestId", "r1"}, {"type", "print"},
+                              {"printerId", "p1"}, {"jobId", "order:9:page"},
+                              {"document", page_doc} };
+        check(parse_request(page_request.dump())["document"]["type"] == "page",
+              "page document reaches the queue");
         const std::string file = "legacy-core-test.sqlite3";
         std::remove(file.c_str());
         {
@@ -194,6 +260,15 @@ int main() {
             s.finish("order:2", nullptr, 3, now());
             check(s.enqueue("order:2", "p1", receipt())["status"] == "completed",
                   "completed dedup");
+            // The queue window shows which document a job carries, so a support question about
+            // "the agent printed its own ticket" can be answered from the agent itself.
+            s.enqueue("raw:1", "p1", Json({ {"type", "escpos"}, {"commands", {27, 64}} }));
+            check(s.claim(now())["document"]["type"] == "escpos", "raw document is queued");
+            s.finish("raw:1", nullptr, 3, now());
+            check(s.get("raw:1")["documentType"] == "escpos",
+                  "queued job reports its document type");
+            check(s.get("order:2")["documentType"] == "receipt",
+                  "receipt jobs report their document type");
             s.enqueue("order:3", "p1", receipt());
             check(s.cancel("order:3")["status"] == "cancelled", "cancel queued");
             rejects([&] { s.cancel("order:2"); }, "JOB_NOT_CANCELLABLE");
@@ -214,7 +289,8 @@ int main() {
             for (auto &t : threads)
                 t.join();
             check(failures == 0, "concurrent enqueue");
-            check(s.queue().size() == 5, "one concurrent row");
+            // order:1 restored, order:2, order:4, raw:1, order:3 and one concurrent:1 row.
+            check(s.queue().size() == 6, "one concurrent row");
         }
         std::remove(file.c_str());
         std::cout << checks << " checks passed\n";

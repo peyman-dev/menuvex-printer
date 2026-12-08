@@ -1,7 +1,13 @@
 use serde::{ Deserialize, Serialize };
 use crate::error::{ AgentError, Result };
 pub const VERSION: u8 = 1;
-pub const MAX_MESSAGE: usize = 128 * 1024;
+/// A `page` document carries the finished receipt image and its HTML copy, so the wire limit is
+/// larger than the semantic-document limit; each document field is bounded separately.
+pub const MAX_MESSAGE: usize = 12 * 1024 * 1024;
+/// Largest accepted base64 page image (`page.png`); decoded PNGs are further bounded by rows.
+pub const MAX_PAGE_PNG: usize = 8 * 1024 * 1024;
+/// Largest accepted HTML copy of a page.
+pub const MAX_PAGE_HTML: usize = 1024 * 1024;
 pub fn valid_id(s: &str) -> bool {
     !s.is_empty() &&
         s.len() <= 128 &&
@@ -52,9 +58,91 @@ pub enum Document {
     Receipt {
         lines: Vec<String>,
     },
+    /// The finished page, exactly as the PWA shows it on screen: `png` is that page rendered at
+    /// the printer's `widthDots` and base64-encoded, `html` is the same page as markup (used by the
+    /// Legacy Windows agent when it cannot decode the image). The page is printed as received, so
+    /// the paper cannot drift from the website design. At least one field must be present.
+    Page {
+        #[serde(default)] png: String,
+        #[serde(default)] html: String,
+    },
+    /// The website's own ESC/POS bytes, transported verbatim: no rendering, no font substitution
+    /// and no added initialize/feed/cut. This is the document a MenuVex site already sends to a
+    /// LAN printer over 9100; sending the same bytes to the agent makes a spooler/USB printer print
+    /// the identical receipt instead of one the agent designed itself.
+    Escpos {
+        /// Byte values, e.g. `[27, 64]`. Convenient for short command sequences.
+        #[serde(default)] commands: Vec<u8>,
+        /// Base64 of the rest of the byte stream. Use this for raster receipts: a JSON number
+        /// array is much larger than the binary payload.
+        #[serde(default)] data: String,
+    },
 }
+/// Upper bound for the decoded raw ESC/POS document (its base64 wire value inflates by 4/3).
+pub const MAX_ESCPOS: usize = 1024 * 1024;
+/// Known ESC/POS command headers. Requiring a recognized command keeps arbitrary binary from being
+/// handed to a printer driver as if it were a printer program.
+const ESCPOS_SIGNATURES: &[&[u8]] = &[
+    &[0x1b, 0x40],       // ESC @ (initialize)
+    &[0x1b, 0x21],       // ESC ! (print mode)
+    &[0x1b, 0x61],       // ESC a (alignment)
+    &[0x1b, 0x45],       // ESC E (emphasis)
+    &[0x1b, 0x4d],       // ESC M (font)
+    &[0x1b, 0x2d],       // ESC - (underline)
+    &[0x1b, 0x64],       // ESC d (feed)
+    &[0x1b, 0x74],       // ESC t (code page)
+    &[0x1d, 0x21],       // GS ! (character size)
+    &[0x1d, 0x28],       // GS ( (extended command)
+    &[0x1d, 0x48],       // GS H (HRI position)
+    &[0x1d, 0x56],       // GS V (cut)
+    &[0x1d, 0x68],       // GS h (barcode height)
+    &[0x1d, 0x77],       // GS w (barcode width)
+    &[0x1d, 0x76, 0x30], // GS v 0 (raster image)
+    &[0x1c, 0x26],       // FS & (kanji mode)
+    &[0x1c, 0x43],       // FS C (kanji code)
+    &[0x10, 0x04],       // DLE EOT (status query)
+];
 impl Document {
+    /// The exact bytes of a raw ESC/POS document: `commands` first, then the decoded `data`.
+    /// Nothing is added, reordered or removed, and any other document type is a programming error.
+    pub fn escpos_bytes(&self) -> Result<Vec<u8>> {
+        let Self::Escpos { commands, data } = self else {
+            return Err(AgentError::new("INVALID_JOB", "Not a raw ESC/POS document"));
+        };
+        let encoded = data.trim();
+        let decoded = if encoded.is_empty() {
+            Vec::new()
+        } else {
+            base64::engine::general_purpose::STANDARD.decode(encoded).map_err(|_| {
+                AgentError::new("RAW_ESC_POS_INVALID", "Raw ESC/POS payload is not valid base64")
+            })?
+        };
+        let mut bytes = commands.clone();
+        bytes.extend(decoded);
+        if bytes.is_empty() {
+            return Err(AgentError::new(
+                "RAW_ESC_POS_INVALID",
+                "Raw ESC/POS document carries no bytes",
+            ));
+        }
+        if bytes.len() > MAX_ESCPOS {
+            return Err(AgentError::new(
+                "RAW_PAYLOAD_TOO_LARGE",
+                &format!("Raw ESC/POS document exceeds the {MAX_ESCPOS}-byte limit"),
+            ));
+        }
+        if !ESCPOS_SIGNATURES.iter().any(|s| bytes.starts_with(s)) {
+            return Err(AgentError::new(
+                "RAW_ESC_POS_INVALID",
+                "Raw ESC/POS document does not start with a recognized ESC/POS command",
+            ));
+        }
+        Ok(bytes)
+    }
     pub fn validate(&self) -> Result<()> {
+        if matches!(self, Self::Escpos { .. }) {
+            self.escpos_bytes()?;
+        }
         let valid = match self {
             Self::Invoice { data } =>
                 text_ok(&data.store_name, 300) &&
@@ -85,6 +173,20 @@ impl Document {
                         ),
             Self::Receipt { lines } =>
                 !lines.is_empty() && lines.len() <= 100 && lines.iter().all(|s| text_ok(s, 500)),
+            Self::Page { png, html } => {
+                // Markup is laid out by an HTML engine on the operator's PC: it may reference the
+                // printer it prints on, but no script, frame or remote resource.
+                let lower = html.to_ascii_lowercase();
+                (!png.is_empty() || !html.is_empty()) &&
+                    png.len() <= MAX_PAGE_PNG &&
+                    html.len() <= MAX_PAGE_HTML &&
+                    ["<script", "javascript:", "vbscript:", "<iframe", "<frame", "<object",
+                        "<embed", "<applet", "<link", "<meta", "-moz-binding", "expression("]
+                        .iter()
+                        .all(|forbidden| !lower.contains(forbidden))
+            }
+            // Bounds, base64 and the command signature were already checked by `escpos_bytes`.
+            Self::Escpos { .. } => true,
         };
         if valid {
             Ok(())
@@ -130,6 +232,28 @@ impl Document {
                 lines.push(d.footer.clone());
                 lines
             }
+            // Diagnostics only: a page is a picture, so there is no text projection of it.
+            Self::Page { .. } => vec!["[page]".into()],
+            // Diagnostics only: the raw bytes are the design, they are never projected to text.
+            Self::Escpos { commands, data } =>
+                vec![
+                    format!(
+                        "<raw ESC/POS passthrough: {} inline byte(s), {} base64 char(s)>",
+                        commands.len(),
+                        data.trim().len()
+                    )
+                ],
+        }
+    }
+}
+impl Document {
+    /// Wire tag of the document (`invoice`, `receipt`, `page`, `escpos`).
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Self::Invoice { .. } => "invoice",
+            Self::Receipt { .. } => "receipt",
+            Self::Page { .. } => "page",
+            Self::Escpos { .. } => "escpos",
         }
     }
 }
@@ -346,6 +470,96 @@ mod tests {
             let request = serde_json::json!({"version":1,"requestId":"r1","type":command});
             assert!(parse(&request.to_string()).is_err(), "Command: {command}");
         }
+    }
+
+    #[test]
+    fn page_documents_are_the_front_end_page_only() {
+        use serde_json::json;
+        let request = |document: serde_json::Value| {
+            json!({"version":1,"requestId":"r1","type":"print","printerId":"p1",
+                "jobId":"order:1:page","document":document}).to_string()
+        };
+        // The PNG the PWA rendered (width must equal the printer profile later, not here).
+        assert!(
+            parse(
+                &request(
+                    json!({"type":"page","png":"iVBORw0KGgo=","html":"<div style=\"direction:rtl\">فاکتور</div>"})
+                )
+            )
+            .is_ok()
+        );
+        // Markup alone is accepted for the Legacy agent's fallback renderer.
+        assert!(parse(&request(json!({"type":"page","html":"<p>hi</p>"}))).is_ok());
+        // Empty page, script/frame/remote resource markup and unknown fields are refused.
+        assert!(parse(&request(json!({"type":"page"}))).is_err());
+        for html in [
+            "<script>alert(1)</script>",
+            "<iframe src='x'>",
+            "<img src=javascript:alert(1)>",
+            "<link rel=stylesheet href=https://x/y.css>",
+            "<meta http-equiv=refresh>",
+            "<object data=x>",
+        ] {
+            assert!(
+                parse(&request(json!({"type":"page","html":html}))).is_err(),
+                "Markup must not be able to run code or fetch resources: {html}"
+            );
+        }
+        assert!(parse(&request(json!({"type":"page","html":"<p>x</p>","raw":[27,64]}))).is_err());
+        let oversized = json!({"type":"page","png":"A".repeat(MAX_PAGE_PNG + 1)});
+        assert!(parse(&request(oversized)).is_err());
+    }
+
+    #[test]
+    fn raw_escpos_documents_are_transported_verbatim() {
+        use serde_json::json;
+        let request = |document: serde_json::Value| {
+            json!({"version":1,"requestId":"r1","type":"print","printerId":"p1",
+                "jobId":"order:1:raw","document":document}).to_string()
+        };
+        // Inline commands survive parsing byte for byte.
+        let parsed = parse(
+            &request(json!({"type":"escpos","commands":[27,64,29,86,0]})),
+        )
+        .expect("raw document parses");
+        let Command::Print { document, .. } = parsed.command else {
+            panic!("expected a print command");
+        };
+        assert_eq!(document.escpos_bytes().unwrap(), vec![27, 64, 29, 86, 0]);
+        assert_eq!(document.kind(), "escpos");
+        // `commands` come first, then the decoded `data`, and nothing is added or removed.
+        let parsed = parse(
+            &request(json!({"type":"escpos","commands":[27,64],"data":"G0A="})),
+        )
+        .unwrap();
+        let Command::Print { document, .. } = parsed.command else {
+            panic!("expected a print command");
+        };
+        assert_eq!(document.escpos_bytes().unwrap(), vec![27, 64, 27, 64]);
+        // Empty, non-base64, unknown-field and unrecognized payloads are refused up front.
+        assert_eq!(
+            parse(&request(json!({"type":"escpos"}))).unwrap_err().code,
+            "RAW_ESC_POS_INVALID"
+        );
+        assert_eq!(
+            parse(&request(json!({"type":"escpos","data":"not base64 at all!!"})))
+                .unwrap_err()
+                .code,
+            "RAW_ESC_POS_INVALID"
+        );
+        assert_eq!(
+            parse(&request(json!({"type":"escpos","commands":[65,66,67]})))
+                .unwrap_err()
+                .code,
+            "RAW_ESC_POS_INVALID"
+        );
+        assert!(parse(&request(json!({"type":"escpos","commands":[27,64],"drawer":true}))).is_err());
+        // The decoded document is capped at 1 MiB even though base64 travels on the wire.
+        let too_large = json!({"type":"escpos","data":"A".repeat((MAX_ESCPOS + 1) * 4 / 3 + 8)});
+        assert_eq!(
+            parse(&request(too_large)).unwrap_err().code,
+            "RAW_PAYLOAD_TOO_LARGE"
+        );
     }
 
     #[test]

@@ -70,8 +70,16 @@ std::wstring failure_hint(const std::string &code) {
     if (base == "INVALID_JOB" || base == "ESC_POS_ERROR")
         return L"سند برای چاپ مناسب نیست (طول/عرض/قلم). سفارش را به بخش‌های کوچک‌تر تقسیم کنید "
                L"یا عرض چاپ و اندازهٔ قلم را بررسی کنید.";
+    if (base == "PAGE_IMAGE_UNREADABLE" || base == "HTML_RENDER_UNAVAILABLE")
+        return L"صفحه‌ای که سایت فرستاده در این رایانه قابل تبدیل به تصویر چاپی نبود و هیچ چیز "
+               L"چاپ نشده است. سایت را به‌روزرسانی کنید تا صفحه را هم به شکل تصویر و هم HTML "
+               L"بفرستد، یا برنامه را دوباره نصب کنید.";
     if (base == "FONT_UNAVAILABLE")
         return L"قلم فارسی بارگذاری نشد. برنامه را دوباره نصب/اجرا کنید.";
+    if (base == "RAW_ESC_POS_INVALID" || base == "RAW_PAYLOAD_TOO_LARGE")
+        return L"دادهٔ خام ESC/POS که سایت فرستاد معتبر نبود و هیچ چیز چاپ نشد. سایت باید فیش را "
+               L"با همان بایت‌هایی بفرستد که به پرینتر شبکه (پورت ۹۱۰۰) می‌فرستد و اندازهٔ آن حداکثر "
+               L"یک مگابایت باشد.";
     return L"";
 }
 struct App {
@@ -325,6 +333,11 @@ struct App {
             std::string line = j["jobId"].get<std::string>() + " | " +
                                j["status"].get<std::string>() + " | attempts " +
                                std::to_string(j["attempts"].get<int>());
+            // Which document this job carries: the operator can see whether the website sent the
+            // finished page/raw bytes or only business fields (an invoice the agent lays out).
+            auto doc_type = j.value("documentType", std::string());
+            if (!doc_type.empty())
+                line += " | " + doc_type;
             if (!j["error"].is_null())
                 line += " | " + j["error"]["code"].get<std::string>();
             auto w = wide(line);
@@ -454,7 +467,9 @@ struct App {
             SendMessageW(control(Installed), CB_SETCURSEL, 0, 0);
         if (!selected.empty())
             select();
-        set(Status, L"صف پرینتر ESC/POS را انتخاب کنید؛ وجود صف به معنی آماده بودن چاپگر نیست.");
+        set(Status,
+            L"صف پرینتر ESC/POS را انتخاب کنید؛ وجود صف به معنی آماده بودن چاپگر نیست. "
+            L"اگر فیش فرق دارد، نوع سند کنار هر کار در صف را ببینید.");
     }
     void layout_connection() {
         bool network = static_cast<int>(SendMessageW(control(ConnType), CB_GETCURSEL, 0, 0)) == 1;
@@ -703,8 +718,9 @@ void create_ui(HWND w) {
     control(w, L"EDIT", L"", SecretBox, 232, 470, 470, 30, ES_READONLY | ES_AUTOHSCROLL);
     control(w, L"BUTTON", L"لغو اتصال مرورگرها", Rotate, 716, 470, 234, 30, WS_TABSTOP);
     control(w, L"STATIC",
-            L"صف چاپ — «ارسال شد» یعنی تحویل بایت‌ها به پرینتر، نه تأیید چاپ کاغذ. نتیجهٔ نامشخص را "
-            L"پیش از چاپ مجدد بررسی کنید.",
+            L"صف چاپ — ستون نوع سند: page/escpos یعنی همان طرح سایت چاپ می‌شود؛ invoice یعنی "
+            L"برنامه خودش فیش را می‌چیند. «ارسال شد» یعنی تحویل بایت‌ها به پرینتر، نه تأیید چاپ "
+            L"کاغذ. نتیجهٔ نامشخص را پیش از چاپ مجدد بررسی کنید.",
             0, 20, 520, 930, 34);
     control(w, L"LISTBOX", L"", QueueList, 20, 560, 930, 150,
             LBS_NOTIFY | WS_VSCROLL | WS_HSCROLL);

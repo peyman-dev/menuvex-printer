@@ -16,6 +16,35 @@ export interface UsbDevice {
   accessible: boolean;
   accessError?: { code: string; message: string } | null;
 }
+/**
+ * What the page returned for one printer profile: `png` is the PWA design rendered at the
+ * printer's exact dot width, `html` is the same page as markup for the Legacy Windows 7 agent's
+ * fallback renderer. Send both with `document: { type: 'page', ...page }` so the agent prints the
+ * page itself instead of rebuilding a receipt template of its own.
+ */
+export interface PageDocument {
+  png?: string;
+  html?: string;
+}
+
+/**
+ * Optional helper for the MenuVex page: hand the captured `data:` URL to the desktop agent and get
+ * the image it will print back. The agent refuses (and explains) an image whose width is not the
+ * printer's exact dot width, because it never rescales a page; regenerate at that width instead.
+ */
+export async function pageForPrinter(printerId: string, image: string): Promise<Blob> {
+  const match = /^data:([^;,]+);base64,(.*)$/s.exec(image);
+  if (!match) throw new Error('صفحه باید به شکل data:image/...;base64 داده شود.');
+  const binary = atob(match[2]);
+  const bytes = Array.from(binary, (c) => c.charCodeAt(0));
+  const result = await call<number[]>('page_image_for_printer', {
+    printerId,
+    mime: match[1],
+    data: bytes,
+  });
+  return new Blob([new Uint8Array(result)], { type: match[1] });
+}
+
 export function call<T>(command: string, args?: Record<string, unknown>): Promise<T> {
   if (!desktop)
     return Promise.reject(

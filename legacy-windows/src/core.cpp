@@ -1,7 +1,9 @@
 #include "core.hpp"
+#include "html.hpp"
 #include <algorithm>
 #include <chrono>
 #include <set>
+#include <stdexcept>
 namespace mv {
 Json Error::json() const {
     return {
@@ -178,6 +180,47 @@ static bool text(const Json &j, std::size_t max) {
     }
     return true;
 }
+// Decode standard base64. The browser sends the page image inside the JSON document, so it has to
+// be validated here rather than trusted.
+static std::vector<unsigned char> decode64(const std::string &in) {
+    auto value = [](char c) -> int {
+        if (c >= 'A' && c <= 'Z')
+            return c - 'A';
+        if (c >= 'a' && c <= 'z')
+            return c - 'a' + 26;
+        if (c >= '0' && c <= '9')
+            return c - '0' + 52;
+        if (c == '+' || c == '-')
+            return 62;
+        if (c == '/' || c == '_')
+            return 63;
+        return -1;
+    };
+    std::vector<unsigned char> out;
+    out.reserve(in.size() / 4 * 3);
+    int buffer = 0, bits = 0;
+    bool padding = false;
+    for (char c : in) {
+        if (c == '\n' || c == '\r' || c == ' ' || c == '\t')
+            continue;
+        if (c == '=') {
+            padding = true;
+            continue;
+        }
+        if (padding)
+            throw std::runtime_error("Invalid base64");
+        int v = value(c);
+        if (v < 0)
+            throw std::runtime_error("Invalid base64");
+        buffer = (buffer << 6) | v;
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            out.push_back(static_cast<unsigned char>((buffer >> bits) & 0xff));
+        }
+    }
+    return out;
+}
 static bool number(const Json &j, std::int64_t min, std::int64_t max) {
     if (j.is_number_unsigned())
         return j.get<std::uint64_t>() <= static_cast<std::uint64_t>(max) &&
@@ -219,11 +262,120 @@ void document(const Json &j) {
                         number(i["quantity"], 1, 9999) && number(i["unitPrice"], 0, 900000000),
                     "Invalid item");
         }
+    } else if (j["type"] == "page") {
+        // The front end sends the finished page it shows on screen: `png` is a PNG of that page at
+        // the printer's dot width, `html` is the same page as markup for a PC whose image decoder
+        // is unavailable. The legacy agent never re-designs a receipt of its own for this document.
+        fields(j, {"type"}, {"png", "html"});
+        require(!j.contains("png") || text(j["png"], 8 * 1024 * 1024), "Invalid page image");
+        require(!j.contains("html") || text(j["html"], 1024 * 1024), "Invalid page markup");
+        const bool has_png = j.contains("png") && !j["png"].get<std::string>().empty();
+        const bool has_html = j.contains("html") && !j["html"].get<std::string>().empty();
+        require(has_png || has_html, "A page document needs an image or markup");
+        if (has_html) {
+            // Markup is laid out by the installed HTML engine on this PC: it may reference the
+            // printer it is printed on, but it must not run code or fetch anything from the network.
+            const auto &html = j["html"].get_ref<const std::string &>();
+            std::string lower;
+            lower.reserve(html.size());
+            for (char c : html)
+                lower.push_back(static_cast<char>((c >= 'A' && c <= 'Z') ? c + 32 : c));
+            for (const char *forbidden : {"<script", "javascript:", "vbscript:", "<iframe",
+                                          "<frame", "<object", "<embed", "<applet", "<link",
+                                          "<meta", "-moz-binding", "expression("}) {
+                require(lower.find(forbidden) == std::string::npos,
+                        "Page markup may not contain scripts or external resources");
+            }
+        }
+    } else if (j["type"] == "escpos") {
+        // The website's own ESC/POS bytes, transported verbatim (docs/protocol.md). This is the
+        // document a MenuVex site already sends to a LAN printer: the same bytes must reach a USB
+        // printer through the Windows RAW queue, not a receipt the agent designed itself.
+        fields(j, {"type"}, {"commands", "data"});
+        require(j.contains("commands") || j.contains("data"),
+                "A raw document needs commands or data");
+        if (j.contains("commands")) {
+            require(j["commands"].is_array() && j["commands"].size() <= 16 * 1024,
+                    "Invalid raw command list");
+            for (const auto &b : j["commands"])
+                require(number(b, 0, 255), "Raw commands must be bytes");
+        }
+        require(!j.contains("data") || text(j["data"], 1398104), "Invalid raw document data");
+        // Bounds, base64 and the printer-command signature are checked here, so an unusable payload
+        // fails the job with a specific code instead of being queued and then silently dropped.
+        escpos_bytes(j);
     } else
         throw Error("INVALID_JOB", "Unsupported document type");
 }
+bool website_document(const Json &j) {
+    return j.is_object() && j.contains("type") && j["type"].is_string() &&
+           (j["type"] == "page" || j["type"] == "escpos");
+}
+static std::vector<unsigned char> raw_bytes(const Json &doc) {
+    if (!doc.is_object() || !doc.contains("type") || doc["type"] != "escpos")
+        throw Error("INVALID_JOB", "Not a raw ESC/POS document");
+    std::vector<unsigned char> bytes;
+    if (doc.contains("commands"))
+        for (const auto &b : doc["commands"])
+            bytes.push_back(static_cast<unsigned char>(b.get<int>()));
+    if (doc.contains("data") && !doc["data"].get<std::string>().empty()) {
+        try {
+            auto decoded = decode64(doc["data"].get<std::string>());
+            bytes.insert(bytes.end(), decoded.begin(), decoded.end());
+        } catch (const std::runtime_error &) {
+            throw Error("RAW_ESC_POS_INVALID", "Raw ESC/POS payload is not valid base64", false,
+                        false);
+        }
+    }
+    if (bytes.empty())
+        throw Error("RAW_ESC_POS_INVALID", "Raw ESC/POS document carries no bytes", false, false);
+    if (bytes.size() > 1024 * 1024)
+        throw Error("RAW_PAYLOAD_TOO_LARGE", "Raw ESC/POS document exceeds the 1 MiB limit", false,
+                    false);
+    // Only a recognizable printer program is transported: arbitrary binary is refused rather than
+    // handed to the spooler, where a mis-set driver could interpret it as a document.
+    static const std::vector<std::vector<unsigned char>> signatures = {
+        {0x1b, 0x40}, {0x1b, 0x21}, {0x1b, 0x61}, {0x1b, 0x45}, {0x1b, 0x4d}, {0x1b, 0x2d},
+        {0x1b, 0x64}, {0x1b, 0x74}, {0x1d, 0x21}, {0x1d, 0x28}, {0x1d, 0x48}, {0x1d, 0x56},
+        {0x1d, 0x68}, {0x1d, 0x77}, {0x1d, 0x76, 0x30}, {0x1c, 0x26}, {0x1c, 0x43}, {0x10, 0x04}};
+    bool known = false;
+    for (const auto &s : signatures)
+        if (bytes.size() >= s.size() && std::equal(s.begin(), s.end(), bytes.begin()))
+            known = true;
+    if (!known)
+        throw Error("RAW_ESC_POS_INVALID",
+                    "Raw ESC/POS document does not start with a recognized printer command", false,
+                    false);
+    return bytes;
+}
+std::vector<unsigned char> escpos_bytes(const Json &doc) {
+    // `raw_bytes` re-checks the shape so a document read back from the queue is never trusted.
+    fields(doc, {"type"}, {"commands", "data"});
+    return raw_bytes(doc);
+}
+SourceRaster source(const Json &doc) {
+    document(doc);
+    if (doc["type"] != "page")
+        throw Error("INVALID_JOB", "Only a page document carries a rendered page");
+    SourceRaster out;
+    if (doc.contains("png") && !doc["png"].get<std::string>().empty()) {
+        try {
+            out.png = decode64(doc["png"].get<std::string>());
+        } catch (const std::runtime_error &) {
+            throw Error("INVALID_JOB", "The page image is not valid base64");
+        }
+        if (out.png.size() < 8)
+            throw Error("INVALID_JOB", "The page image is empty");
+    }
+    if (doc.contains("html"))
+        out.html = doc["html"].get<std::string>();
+    return out;
+}
 Json parse_request(const std::string &raw) {
-    require(raw.size() <= 128 * 1024, "Message too large");
+    // A page document carries the finished receipt image (base64 PNG) and its HTML copy, so the
+    // message bound is larger than the semantic-document one. The document itself is bounded by
+    // `document()`.
+    require(raw.size() <= 12 * 1024 * 1024, "Message too large");
     try {
         // Refuse duplicate keys as well as unknown keys, rather than accepting last-wins JSON.
         std::vector<std::set<std::string>> keys;
@@ -373,6 +525,10 @@ std::vector<std::string> lines(const Json &doc) {
     document(doc);
     if (doc["type"] == "receipt")
         return doc["lines"].get<std::vector<std::string>>();
+    if (doc["type"] == "page")
+        throw Error("INVALID_JOB", "A page document is printed from its image, not from text");
+    if (doc["type"] == "escpos")
+        throw Error("INVALID_JOB", "A raw ESC/POS document is printed from its bytes, not from text");
     const auto &d = doc["data"];
     // App-template projection (docs/escpos.md): optional fields print only when supplied and
     // the agent never invents business data (no local currency word or subtotal). Persian
@@ -510,8 +666,11 @@ Store::Store(const std::string &file) {
                   "config(id INTEGER PRIMARY KEY CHECK(id=1),json TEXT NOT NULL); CREATE TABLE IF "
                   "NOT EXISTS jobs(id TEXT PRIMARY KEY,printer TEXT NOT NULL,document TEXT NOT "
                   "NULL,profile TEXT NOT NULL,status TEXT NOT NULL,attempts INTEGER NOT "
-                  "NULL,created INTEGER NOT NULL,next INTEGER NOT NULL,error TEXT); CREATE INDEX "
-                  "IF NOT EXISTS due ON jobs(status,next); PRAGMA user_version=1;");
+                  "NULL,created INTEGER NOT NULL,next INTEGER NOT NULL,error TEXT,doc_type TEXT); "
+                  "CREATE INDEX IF NOT EXISTS due ON jobs(status,next); PRAGMA user_version=1;");
+        // Added after the first release, so it is applied to an existing queue rather than
+        // requiring a schema version bump.
+        sqlite3_exec(db_, "ALTER TABLE jobs ADD COLUMN doc_type TEXT", nullptr, nullptr, nullptr);
         Statement recover(db_, "UPDATE jobs SET status='failed',error=? WHERE status='printing'");
         recover.bind(1, unknown().json().dump());
         recover.row();
@@ -538,7 +697,8 @@ void Store::save(const Json &c) {
     q.row();
 }
 Json Store::job_unlocked(const std::string &id) {
-    Statement q(db_, "SELECT id,printer,status,attempts,created,next,error FROM jobs WHERE id=?");
+    Statement q(db_, "SELECT id,printer,status,attempts,created,next,error,doc_type FROM jobs "
+                     "WHERE id=?");
     q.bind(1, id);
     if (!q.row())
         throw Error("JOB_NOT_FOUND", "Job ID not found");
@@ -551,6 +711,11 @@ Json Store::job_unlocked(const std::string &id) {
             {"attempts", sqlite3_column_int(q.s, 3)},
             {"createdAt", sqlite3_column_int64(q.s, 4)},
             {"nextAt", sqlite3_column_int64(q.s, 5)},
+            // Which document type this job carries. The queue window explains a `page` or `escpos`
+            // job differently from an invoice, and support questions are about exactly that.
+            {"documentType", sqlite3_column_type(q.s, 7) == SQLITE_NULL
+                                 ? Json("")
+                                 : Json(q.str(7))},
             {"error", error}};
 }
 Json Store::get(const std::string &id) {
@@ -586,13 +751,15 @@ Json Store::enqueue(const std::string &id, const std::string &printer, const Jso
     count.row();
     if (sqlite3_column_int(count.s, 0) >= 256)
         throw Error("QUEUE_FULL", "Resolve pending jobs first");
-    Statement add(db_, "INSERT INTO jobs VALUES(?,?,?,?,'queued',0,?,?,NULL)");
+    Statement add(db_, "INSERT INTO jobs(id,printer,document,profile,status,attempts,created,next,"
+                        "error,doc_type) VALUES(?,?,?,?,'queued',0,?,?,NULL,?)");
     add.bind(1, id);
     add.bind(2, printer);
     add.bind(3, doc.dump());
     add.bind(4, p.dump());
     add.bind(5, now());
     add.bind(6, now());
+    add.bind(7, doc["type"].get<std::string>());
     add.row();
     tx.commit();
     return job_unlocked(id);
