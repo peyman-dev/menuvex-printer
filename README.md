@@ -2,6 +2,15 @@
 
 Standalone Tauri 2 / Rust / React agent for local USB and LAN ESC/POS printing, with a typed MenuVex PWA SDK. **No Electron, browser WebUSB access, public hardware listener, or simulated production printers.**
 
+> **USB prints the website's receipt, not the agent's:** the agent now also accepts the site's own
+> ESC/POS bytes — `document: { type: "escpos", commands, data }` — and transports them **verbatim**
+> (no initialize/feed/cut added, no font substitution, 1 MiB cap, must start with a recognized
+> printer command). That is the same byte stream the site already sends to a LAN printer, so a USB
+> printer on a Windows queue prints the identical receipt instead of an agent-designed one; the
+> Legacy window shows `documentType` for every job so this can be checked on the cashier PC. See
+> [protocol](docs/protocol.md#printing-exactly-the-bytes-the-website-already-prints) and
+> [integration](docs/integration.md#keeping-the-lan-receipt-on-usb-send-the-websites-own-bytes).
+>
 > **Page printing (website design wins):** an invoice can now be sent as the page itself —
 > `document: { type: "page", png, html }` — rendered by the PWA at the printer's exact `widthDots`.
 > Both agents print that image as received (trim blank edges, feed, optional cut) and never build
@@ -24,9 +33,9 @@ Standalone Tauri 2 / Rust / React agent for local USB and LAN ESC/POS printing, 
 - OS print-queue (spooler) transport on every platform — Windows `winspool` RAW, CUPS `lp -o raw` on Linux/macOS — so a USB printer prints through its **already installed vendor driver**; no libusb/libusbK driver replacement needed. `printers.installed` lists the queues for one-click setup. Direct USB Printer Class discovery and bulk transfer through `rusb`/libusb remain available for driverless setups.
 - Manual private IPv4 LAN setup, TCP/9100 with configurable port and deadlines, plus `discover.network` LAN auto-discovery (the UI's «جستجوی شبکه») so the operator just picks a found IP.
 - SQLite WAL persistent jobs, unique IDs, atomic claims, crash recovery, persistent deduplication, cancellation, capped retries and one-click `queue.clear` (cancel queued + delete history, never the printing job). Ambiguous transfers **never automatically replay**.
-- Semantic invoice/receipt documents, **or the finished page from the PWA** (`page` document:
-  base64 PNG at the profile's exact dot width, optional HTML fallback) → ESC/POS raster, printed as
-  received. The page path is the one that guarantees the paper matches the website design.
+- Semantic invoice/receipt documents, **or the website's own finished document** — `page` (base64
+  PNG at the profile's exact dot width, optional HTML fallback) or your own `escpos` bytes forwarded
+  verbatim — printed as received, so LAN and USB paper match the website design and each other.
 - Semantic invoice/receipt documents → Rust Arabic shaping/BiDi/rasterization → ESC/POS. Bundled OFL Noto Sans Arabic; configurable actual dot width, paper size, font size, copies, cutter. Persian receipts use a right-to-left design (amounts on the left margin, pixel separators, emphasised store name and total); `npm run preview:receipt` renders before/after PNG previews of that design without a printer, see [ESC/POS](docs/escpos.md#printed-design).
 - Local printer/profile/routing configuration, independent test print, queue UI, status events, system tray, close-to-hide, optional default-on autostart.
 - SDK reconnect, response validation, subscriptions, migration adapters, durable browser routing and optional React provider.

@@ -159,8 +159,9 @@ struct Server::Impl {
             return {{"ready", ready.load() && worker_ok.load()},
                     {"agentVersion", "1.0.0"},
                     // Feature discovery for the website: only an agent that lists `page` may be
-                    // sent a pre-rendered page document. Older websites ignore the extra field.
-                    {"capabilities", Json::array({"page"})},
+                    // sent a pre-rendered page document, and only one that lists `escpos` may be
+                    // sent the website's own ESC/POS bytes. Older websites ignore the extra field.
+                    {"capabilities", Json::array({"page", "escpos"})},
                     {"port", c["port"]},
                     {"routes", c["routes"]},
                     {"serverError", worker_ok.load()

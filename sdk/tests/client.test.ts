@@ -43,6 +43,25 @@ describe('page documents', () => {
     expect(() => documentSchema.parse({ type: 'page', html: '<p>x</p>', raw: [27, 64] })).toThrow();
   });
 });
+describe('raw ESC/POS documents', () => {
+  it('carries the website bytes the LAN printer already prints', () => {
+    const document = { type: 'escpos' as const, commands: [27, 64, 29, 86, 0] };
+    expect(documentSchema.parse(document)).toEqual(document);
+    expect(documentSchema.parse({ type: 'escpos', data: 'G0A=' })).toEqual({
+      type: 'escpos',
+      data: 'G0A=',
+    });
+    // A raw document with no bytes would print nothing: rejected before it reaches a queue.
+    expect(() => documentSchema.parse({ type: 'escpos' })).toThrow();
+    expect(() => documentSchema.parse({ type: 'escpos', commands: [] })).toThrow();
+    // Byte values and the document shape stay bounded.
+    expect(() => documentSchema.parse({ type: 'escpos', commands: [256] })).toThrow();
+    expect(() =>
+      documentSchema.parse({ type: 'escpos', commands: [27, 64], drawer: true }),
+    ).toThrow();
+  });
+});
+
 const request: PrintRequest = {
   jobId: 'order:42:invoice',
   printerId: 'p1',

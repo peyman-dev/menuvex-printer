@@ -52,6 +52,31 @@ Windows 7 may not offer `toDataURL` on a canvas built from an SVG; render direct
 send `html` alone (Legacy renders it with the Windows HTML engine). Do not inline a QR as
 `<canvas>`: draw it into the main page image, or attach it as a `data:image/png` in the HTML.
 
+## Keeping the LAN receipt on USB: send the website's own bytes
+
+The site already produces one receipt design for a LAN printer. When the same printer is on USB (a
+Windows queue through the Legacy agent), do not hand the agent business fields and let it lay the
+receipt out again — that is a second design. Send the byte stream the LAN path already prints:
+
+```ts
+const bytes = buildEscPosReceipt(order); // the exact bytes sent to host:9100
+await printerAgent.print({
+  jobId: `order:${order.id}:raw`, // stable ID; same ID on a retry
+  printerId: printer.id,
+  document: { type: 'escpos', data: base64(bytes) }, // or `commands: [...]` for short sequences
+});
+```
+
+The agent transports those bytes verbatim (no added initialize/feed/cut), so the paper is the same
+on LAN and USB. If the site captures its rendered receipt as a picture instead, use `page` with the
+PNG at the profile's `widthDots`; both are the website's design, never the agent's. `page` needs the
+exact dot width, `escpos` does not need the width at all — the bytes already encode it, so `escpos`
+is the faithful drop-in for an existing LAN byte stream.
+
+Check `capabilities` in `agent.status` when the site must know: the Legacy Windows 7 agent reports
+`["page", "escpos"]`. On a Windows queue, a driver that reinterprets RAW bytes still spoils the
+output (`SPOOLER_REJECTED`); that is a driver property — use a RAW/ESC-POS or Generic/Text driver.
+
 ## Download route
 
 Implement `/download/print-agent` in MenuVex's existing router only after real signed assets exist. Platform buttons should reference actual released, checksummed artifacts, version/architecture, and signing status. Do not generate fabricated GitHub release URLs. Simple Persian instructions: نصب کنید → Agent را باز کنید → پرینتر را یک‌بار انتخاب و آزمایش کنید → مرورگر را جفت کنید. Explain Windows driver setup and Linux administrator-assisted USB permissions; do not promise every model is zero-setup.

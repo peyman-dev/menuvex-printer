@@ -76,6 +76,10 @@ std::wstring failure_hint(const std::string &code) {
                L"بفرستد، یا برنامه را دوباره نصب کنید.";
     if (base == "FONT_UNAVAILABLE")
         return L"قلم فارسی بارگذاری نشد. برنامه را دوباره نصب/اجرا کنید.";
+    if (base == "RAW_ESC_POS_INVALID" || base == "RAW_PAYLOAD_TOO_LARGE")
+        return L"دادهٔ خام ESC/POS که سایت فرستاد معتبر نبود و هیچ چیز چاپ نشد. سایت باید فیش را "
+               L"با همان بایت‌هایی بفرستد که به پرینتر شبکه (پورت ۹۱۰۰) می‌فرستد و اندازهٔ آن حداکثر "
+               L"یک مگابایت باشد.";
     return L"";
 }
 struct App {
@@ -329,6 +333,11 @@ struct App {
             std::string line = j["jobId"].get<std::string>() + " | " +
                                j["status"].get<std::string>() + " | attempts " +
                                std::to_string(j["attempts"].get<int>());
+            // Which document this job carries: the operator can see whether the website sent the
+            // finished page/raw bytes or only business fields (an invoice the agent lays out).
+            auto doc_type = j.value("documentType", std::string());
+            if (!doc_type.empty())
+                line += " | " + doc_type;
             if (!j["error"].is_null())
                 line += " | " + j["error"]["code"].get<std::string>();
             auto w = wide(line);

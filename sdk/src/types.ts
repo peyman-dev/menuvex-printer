@@ -71,6 +71,27 @@ export const documentSchema = z.discriminatedUnion('type', [
         .optional(),
     })
     .refine((d) => Boolean(d.png || d.html), 'A page document needs png or html'),
+  /*
+   * The website's own ESC/POS byte stream, forwarded **verbatim**: no rendering, no font
+   * substitution, no added initialize/feed/cut. This is the document MenuVex already sends to a
+   * LAN printer over 9100; sending the same bytes to the local agent makes a spooler/USB printer
+   * print the identical receipt instead of an agent-designed one. `commands` carries short command
+   * sequences, `data` the base64 of the rest (raster receipts are much smaller this way).
+   */
+  z
+    .strictObject({
+      type: z.literal('escpos'),
+      commands: z
+        .array(z.number().int().min(0).max(255))
+        .max(16 * 1024)
+        .optional(),
+      data: z
+        .string()
+        // Base64 expansion of the agents' 1 MiB decoded ESC/POS limit.
+        .max(1_398_104)
+        .optional(),
+    })
+    .refine((d) => Boolean(d.commands?.length || d.data), 'A raw document needs commands or data'),
 ]);
 export const connectionSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('spooler'), queueName: z.string().min(1).max(512) }),

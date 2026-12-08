@@ -1,6 +1,6 @@
 # ESC/POS and Persian rendering
 
-Backend owns all byte generation. PWA sends validated semantic `invoice` or `receipt`; raw byte injection/control characters are rejected. Rust encoder supports initialize, ASCII text, bold, alignment, font size, line/feed, cut, QR Model 2, Code128 subset B, fixed-width ASCII tables, monochrome raster and drawer pulse. These are internal Rust APIs; only rendered semantic documents are remotely available in v1.
+For semantic `invoice`/`receipt` documents the backend owns byte generation. The website can instead send its own finished document — `page` (an image) or `escpos` (its own ESC/POS bytes, forwarded verbatim) — and the agent then only transports it, so LAN and USB print the same receipt. Raw byte injection into the semantic documents is still rejected. Rust encoder supports initialize, ASCII text, bold, alignment, font size, line/feed, cut, QR Model 2, Code128 subset B, fixed-width ASCII tables, monochrome raster and drawer pulse. These are internal Rust APIs; only rendered semantic documents are remotely available in v1.
 
 Persian pipeline:
 
@@ -27,6 +27,16 @@ a width mismatch fails with `PAGE_SIZE_MISMATCH`, only blank edge rows are trimm
 rows plus the configured cut are appended. `html` (Legacy only) is the same page as markup, laid out
 by the installed MSIE engine when the image cannot be decoded. See
 [Protocol](protocol.md#printing-the-page-the-website-shows).
+
+## Raw documents (the website's own ESC/POS)
+
+An `escpos` document is forwarded byte for byte: `commands` then the decoded base64 `data`, with no
+initialize, feed or cut added, no font substitution and no re-rendering. The decoded stream must
+start with a recognized ESC/POS command and stay within 1 MiB; otherwise the job fails with
+`RAW_ESC_POS_INVALID` / `RAW_PAYLOAD_TOO_LARGE` and nothing is sent to the printer. This is how a
+site that already prints to a LAN printer over 9100 keeps **exactly** the same receipt on a USB or
+Windows-queue printer: same bytes, same design, no agent template in between. See
+[Protocol](protocol.md#printing-exactly-the-bytes-the-website-already-prints).
 
 ## Printed design
 

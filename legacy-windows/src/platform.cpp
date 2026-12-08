@@ -356,6 +356,11 @@ std::vector<unsigned char> render(const Json &p, const Json &doc) {
     document(doc);
     if (doc["type"] == "page")
         return render_page(p, doc);
+    // The website's own ESC/POS bytes are the design: they go to the printer exactly as received,
+    // with no initialize, feed or cut added. This is the same byte stream the site already sends
+    // to a LAN printer, so a USB printer on the Windows queue prints the same receipt.
+    if (doc["type"] == "escpos")
+        return escpos_bytes(doc);
     int width = p["widthDots"], font_size = p["fontSize"], step = font_size * 2;
     const int margin = std::max(2, std::min(24, static_cast<int>(width * 0.02)));
     const int limit = width - margin * 2;

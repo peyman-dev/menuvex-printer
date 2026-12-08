@@ -128,6 +128,12 @@ impl Renderer {
         if let Document::Page { png, html } = doc {
             return self.encode_page(p, png, html);
         }
+        // Raw ESC/POS from the website is forwarded byte-for-byte. The agent must not re-render it,
+        // substitute a font, or append its own initialize/feed/cut: for this document the website
+        // is the sole source of truth for the printed design, exactly as on the LAN/9100 path.
+        if matches!(doc, Document::Escpos { .. }) {
+            return doc.escpos_bytes();
+        }
         if
             !self.fonts
                 .db()
@@ -563,6 +569,25 @@ mod page_tests {
             )
             .unwrap();
         assert!(plain.ends_with(&[27, 100, 3]));
+    }
+
+    #[test]
+    fn raw_documents_are_forwarded_without_rendering() {
+        // The website's own ESC/POS bytes reach the transport unchanged: no initialize, no feed
+        // and no cut are added, so a USB/spooler printer prints what the LAN printer printed.
+        let raw = Document::Escpos { commands: vec![27, 64, 27, 97, 1], data: String::new() };
+        let bytes = Renderer::default().encode(&printer(576, true), &raw).unwrap();
+        assert_eq!(bytes, vec![27, 64, 27, 97, 1]);
+        // A raster receipt carried as base64 is equally untouched, even when the profile would
+        // otherwise add a cut.
+        let raster = Document::Escpos {
+            commands: Vec::new(),
+            data: base64::engine::general_purpose::STANDARD.encode([29u8, 118, 48, 0, 1, 0, 1, 0, 0xff]),
+        };
+        assert_eq!(
+            Renderer::default().encode(&printer(576, true), &raster).unwrap(),
+            vec![29, 118, 48, 0, 1, 0, 1, 0, 0xff]
+        );
     }
 
     #[test]
