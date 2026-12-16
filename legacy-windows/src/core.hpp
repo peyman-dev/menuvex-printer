@@ -38,6 +38,10 @@ bool website_document(const Json &j);
 /// added, reordered or removed — no initialize, feed or cut, unlike the rendered document types.
 /// Throws `INVALID_JOB` for any other document type.
 std::vector<unsigned char> escpos_bytes(const Json &j);
+/// Add response-only Legacy metadata for printer discovery. `rawPassthrough` is true only for a
+/// Windows spooler profile, whose ESC/POS jobs use WritePrinter with datatype RAW. This is never
+/// persisted in the printer profile and does not change other transports.
+Json legacy_printer_info(const Json &printer);
 Json parse_request(const std::string &text);
 void validate_config(const Json &config);
 Json upsert_printer(const Json &config, const Json &printer);

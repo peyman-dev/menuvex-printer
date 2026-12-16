@@ -18,7 +18,11 @@ printer prints exactly what the LAN printer prints instead of a receipt this age
 decoded stream is capped at 1 MiB and must start with a recognized ESC/POS command
 (`RAW_ESC_POS_INVALID` / `RAW_PAYLOAD_TOO_LARGE` otherwise, with nothing sent to the printer). An
 older site that sends only `invoice` gets the agent's invoice design; that difference is visible in
-the queue window, which now shows `documentType` for every job.
+the queue window, which now shows `documentType` for every job. For configured Windows queue
+profiles, `printers.list`, `printer.get` and `printer.save` responses also include the derived
+`rawPassthrough: true` flag. This lets the existing MenuVex website select its own ESC/POS bytes for
+USB/Spooler jobs rather than falling back to `receipt`; the flag is response-only and is not saved
+in the local printer profile. Direct LAN profiles report `false` to preserve their existing route.
 
 **Status: source implementation / supervised test candidate. A successful Windows Server 2022 CI build is not a Windows 7 compatibility certificate.** Actual Windows 7 SP1 x86/x64, the specific cashier printer/driver, Persian output and old-browser integration must pass acceptance before nationwide rollout. The installer is not signed. Never download replacement KERNEL32 DLLs or disable OS security.
 

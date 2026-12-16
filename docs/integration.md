@@ -74,8 +74,12 @@ exact dot width, `escpos` does not need the width at all — the bytes already e
 is the faithful drop-in for an existing LAN byte stream.
 
 Check `capabilities` in `agent.status` when the site must know: the Legacy Windows 7 agent reports
-`["page", "escpos"]`. On a Windows queue, a driver that reinterprets RAW bytes still spoils the
-output (`SPOOLER_REJECTED`); that is a driver property — use a RAW/ESC-POS or Generic/Text driver.
+`["page", "escpos"]`. For a configured Legacy Windows spooler profile, `printers.list`,
+`printer.get`, and `printer.save` also return response-only `rawPassthrough: true`; the MenuVex
+website can use that per-printer signal to select its existing LAN ESC/POS bytes for USB without
+falling back to `receipt`. It is derived by Legacy from `connection.type === "spooler"`, not saved
+in configuration. On a Windows queue, a driver that reinterprets RAW bytes still spoils the output
+(`SPOOLER_REJECTED`); that is a driver property — use a RAW/ESC-POS or Generic/Text driver.
 
 ## Download route
 

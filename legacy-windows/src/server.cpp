@@ -140,8 +140,10 @@ struct Server::Impl {
     }
     Json printers() {
         Json result = store.config()["printers"];
-        for (auto &p : result)
+        for (auto &p : result) {
+            p = legacy_printer_info(p);
             p["status"] = "unknown";
+        }
         auto jobs = store.queue();
         for (const auto &j : jobs)
             if (j["status"] == "printing")

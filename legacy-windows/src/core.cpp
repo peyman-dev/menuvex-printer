@@ -424,6 +424,20 @@ Json parse_request(const std::string &raw) {
         throw Error("INVALID_PAYLOAD", "Invalid JSON payload");
     }
 }
+Json legacy_printer_info(const Json &printer) {
+    Json result = printer;
+    bool raw_passthrough = false;
+    if (printer.is_object() && printer.contains("connection") &&
+        printer["connection"].is_object()) {
+        const auto &connection = printer["connection"];
+        raw_passthrough = connection.contains("type") && connection["type"].is_string() &&
+                          connection["type"] == "spooler";
+    }
+    // This response-only signal lets the MenuVex website use its own ESC/POS output on USB queues.
+    // Never persist a caller-supplied value: the Legacy transport itself determines this capability.
+    result["rawPassthrough"] = raw_passthrough;
+    return result;
+}
 Json default_config() {
     return {{"port", 8765},
             {"maxAttempts", 3},

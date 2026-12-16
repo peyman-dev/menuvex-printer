@@ -330,16 +330,14 @@ struct App {
         SendMessageW(control(QueueList), LB_RESETCONTENT, 0, 0);
         for (std::size_t i = 0; i < jobs.size(); ++i) {
             auto &j = jobs[i];
-            std::string line = j["jobId"].get<std::string>() + " | " +
-                               j["status"].get<std::string>() + " | attempts " +
+            // Put the document type first so even long order-derived IDs cannot hide the key
+            // diagnostic. `invoice` and `receipt` are agent-rendered; `page`/`escpos` are site-owned.
+            auto doc_type = j.value("documentType", std::string("unknown"));
+            std::string line = doc_type + " | " + j["status"].get<std::string>() + " | attempts " +
                                std::to_string(j["attempts"].get<int>());
-            // Which document this job carries: the operator can see whether the website sent the
-            // finished page/raw bytes or only business fields (an invoice the agent lays out).
-            auto doc_type = j.value("documentType", std::string());
-            if (!doc_type.empty())
-                line += " | " + doc_type;
             if (!j["error"].is_null())
                 line += " | " + j["error"]["code"].get<std::string>();
+            line += " | " + j["jobId"].get<std::string>();
             auto w = wide(line);
             SendMessageW(control(QueueList), LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(w.c_str()));
             if (j["jobId"] == old_id)
@@ -469,7 +467,7 @@ struct App {
             select();
         set(Status,
             L"صف پرینتر ESC/POS را انتخاب کنید؛ وجود صف به معنی آماده بودن چاپگر نیست. "
-            L"اگر فیش فرق دارد، نوع سند کنار هر کار در صف را ببینید.");
+            L"اگر فیش فرق دارد، نوع سند ابتدای ردیف کار را ببینید.");
     }
     void layout_connection() {
         bool network = static_cast<int>(SendMessageW(control(ConnType), CB_GETCURSEL, 0, 0)) == 1;
@@ -718,8 +716,8 @@ void create_ui(HWND w) {
     control(w, L"EDIT", L"", SecretBox, 232, 470, 470, 30, ES_READONLY | ES_AUTOHSCROLL);
     control(w, L"BUTTON", L"لغو اتصال مرورگرها", Rotate, 716, 470, 234, 30, WS_TABSTOP);
     control(w, L"STATIC",
-            L"صف چاپ — ستون نوع سند: page/escpos یعنی همان طرح سایت چاپ می‌شود؛ invoice یعنی "
-            L"برنامه خودش فیش را می‌چیند. «ارسال شد» یعنی تحویل بایت‌ها به پرینتر، نه تأیید چاپ "
+            L"صف چاپ — نوع سند ابتدای هر ردیف است: page/escpos همان خروجی سایت است؛ invoice/receipt را "
+            L"برنامه خودش صفحه‌آرایی می‌کند. «ارسال شد» یعنی تحویل بایت‌ها به پرینتر، نه تأیید چاپ "
             L"کاغذ. نتیجهٔ نامشخص را پیش از چاپ مجدد بررسی کنید.",
             0, 20, 520, 930, 34);
     control(w, L"LISTBOX", L"", QueueList, 20, 560, 930, 150,

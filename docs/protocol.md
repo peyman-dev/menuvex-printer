@@ -39,7 +39,7 @@ Every request has `version: 1`, unique correlation `requestId`, and `type`. Unkn
 | -------------------- | -------------------------- | -------------------------------------------------------------------------- |
 | `hello`, `ping`      | none                       | version, agentVersion                                                      |
 | `agent.status`       | none                       | ready, agentVersion, port, routes, serverError; Legacy adds `capabilities` |
-| `printers.list`      | none                       | configured printers with status                                            |
+| `printers.list`      | none                       | configured printers with status; Legacy adds per-printer `rawPassthrough`  |
 | `discover.network`   | none                       | LAN candidates `[{host, port}]` on port 9100                               |
 | `printers.installed` | none                       | OS print queues `[{queueName}]` (spooler/CUPS)                             |
 | `printer.get`        | printerId                  | one configured printer                                                     |
@@ -196,10 +196,12 @@ Paper mm, actual dots, copies, font and cut are stored local profile fields; no 
 - `print.queued`, `print.printing`, `print.completed`, `print.failed`, `print.cancelled`: `{type,version,job}`.
 - `resync`: refresh printers and queue; events are notifications, SQLite is authoritative.
 
-Job fields: jobId, printerId, status, attempts, createdAt (Unix seconds), nextAt (Unix seconds), error (nullable); the Legacy agent also reports `documentType` (`invoice`, `receipt`, `page` or `escpos`) so the operator can see which document a job carries. Payload intentionally omitted from queue/status responses. `completed` means transport handoff, not paper verification.
+Job fields: jobId, printerId, status, attempts, createdAt (Unix seconds), nextAt (Unix seconds), error (nullable); the Legacy agent also reports `documentType` (`invoice`, `receipt`, `page` or `escpos`) at the start of each queue row so the operator can see which document a job carries. Payload intentionally omitted from queue/status responses. `completed` means transport handoff, not paper verification.
 
 On reconnect SDK authenticates and refreshes both lists; existing subscriptions survive. It does **not** automatically resend unresolved print commands. Call `getJob` then resubmit the same logical ID when appropriate.
 
 ## Legacy Windows additive printer descriptor
 
 The separate native Legacy implementation reports `connection: { "type": "spooler", "queueName": "installed Windows queue name" }`. It must not fabricate USB VID/PID or LAN addresses. Updated SDK accepts this alongside existing USB/network descriptors. An older copied SDK may reject this new descriptor and must be updated before pairing Legacy. The modern Rust backend is unchanged. Legacy status is conservatively `unknown`/`busy`; `completed` means Windows spooler handoff, not physical paper. See `legacy-windows/README.md` for variant-specific limits and installer validation.
+
+Legacy also adds response-only `rawPassthrough: true` to each configured `spooler` printer returned by `printers.list`, `printer.get` or `printer.save`. This tells the website that this Legacy Windows queue accepts its finished ESC/POS document through the `RAW` spooler path, so the website may choose `document.type: "escpos"` instead of falling back to semantic `receipt`/`invoice`. It is derived from the connection type, never persisted or accepted in `printer.save`; network profiles report `false`. This is a Legacy-only advertisement and does not alter the modern Rust/Tauri printer schema or behavior. The Windows printer driver must still pass RAW ESC/POS through correctly.

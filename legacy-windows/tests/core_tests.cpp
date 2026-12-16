@@ -77,6 +77,14 @@ int main() {
         c["printers"].push_back(profile());
         c["routes"].push_back({{"role", "invoice"}, {"printerId", "p1"}, {"autoPrint", true}});
         validate_config(c);
+        const auto advertised_spooler = legacy_printer_info(profile());
+        check(advertised_spooler["rawPassthrough"] == true,
+              "Legacy advertises raw passthrough for a Windows spooler printer");
+        check(!profile().contains("rawPassthrough"),
+              "raw passthrough capability is response metadata, not saved config");
+        const auto advertised_network = legacy_printer_info(network_profile());
+        check(advertised_network["rawPassthrough"] == false,
+              "Legacy does not change direct network printer routing");
         auto invalid = c;
         invalid["printers"][0]["widthDots"] = 385;
         rejects([&] { validate_config(invalid); });
