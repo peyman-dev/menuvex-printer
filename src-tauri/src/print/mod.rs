@@ -557,9 +557,9 @@ mod page_tests {
             &bytes[2..10],
             &[29, 118, 48, 0, 72, 0, (expected_rows & 0xff) as u8, (expected_rows >> 8) as u8]
         );
-        // Ink rows are all black dots, the appended rows are blank, then feed and cut.
-        assert_eq!(&bytes[10..82], &[0xffu8; 72]);
-        assert!(bytes[10 + 72..10 + 72 * expected_rows as usize].iter().all(|b| *b == 0));
+        // The four ink rows are black; the appended PAGE_TAIL rows are blank, then feed and cut.
+        assert_eq!(&bytes[10..10 + 72 * 4], &[0xffu8; 72 * 4]);
+        assert!(bytes[10 + 72 * 4..10 + 72 * expected_rows as usize].iter().all(|b| *b == 0));
         assert!(bytes.ends_with(&[27, 100, 3, 29, 86, 0]));
         // Without the cutter setting no cut command is emitted.
         let plain = renderer
