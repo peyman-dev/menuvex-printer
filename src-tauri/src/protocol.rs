@@ -1,3 +1,4 @@
+use base64::Engine;
 use serde::{ Deserialize, Serialize };
 use crate::error::{ AgentError, Result };
 pub const VERSION: u8 = 1;

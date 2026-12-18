@@ -459,7 +459,7 @@ fn png_rows(mut image: png::Reader<std::io::Cursor<Vec<u8>>>) -> Result<Vec<u8>>
             )
         }
     };
-    let line_size = frame.line_size();
+    let line_size = frame.line_size;
     let rows_count = frame.height as usize;
     let mut rows = Vec::with_capacity(stride * rows_count);
     for y in 0..rows_count {
