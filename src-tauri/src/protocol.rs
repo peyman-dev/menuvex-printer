@@ -556,7 +556,11 @@ mod tests {
         );
         assert!(parse(&request(json!({"type":"escpos","commands":[27,64],"drawer":true}))).is_err());
         // The decoded document is capped at 1 MiB even though base64 travels on the wire.
-        let too_large = json!({"type":"escpos","data":"A".repeat((MAX_ESCPOS + 1) * 4 / 3 + 8)});
+        let oversized_bytes = vec![0u8; MAX_ESCPOS + 1];
+        let too_large = json!({
+            "type":"escpos",
+            "data":base64::engine::general_purpose::STANDARD.encode(oversized_bytes)
+        });
         assert_eq!(
             parse(&request(too_large)).unwrap_err().code,
             "RAW_PAYLOAD_TOO_LARGE"

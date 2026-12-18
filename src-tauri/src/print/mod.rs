@@ -496,7 +496,7 @@ mod page_tests {
     fn page_png(width: u32, height: u32, ink_rows: u32) -> String {
         let mut raw = Vec::new();
         for y in 0..height {
-            raw.push(0u8); // filter: none
+            // The encoder adds PNG row filters; its input is unfiltered RGBA pixels.
             for _ in 0..width {
                 if y < ink_rows {
                     raw.extend_from_slice(&[0, 0, 0, 255]);
