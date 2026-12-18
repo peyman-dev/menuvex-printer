@@ -35,7 +35,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             bundles: nsis
             label: Windows-x64
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             bundles: dmg
             label: macOS-Apple-Silicon
@@ -63,14 +63,16 @@ jobs:
       # lock out of Git (it is uploaded as an artifact for release review instead).
       - name: Rust unit tests and real SDK integration with test transport
         id: rust_tests
-        run: RUST_BACKTRACE=1 cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --verbose
+        shell: bash
+        run: RUST_BACKTRACE=1 bash scripts/ci-run-with-diagnostics.sh 'Rust unit tests' cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --verbose
       # Keep packaging independent from test status so a failed Rust test does not hide a usable
       # build candidate. The job remains failed if tests fail; the artifact is clearly marked as a
       # supervised test candidate, and no production release is created here.
       - name: Native build candidate (not a signed production release)
         id: native_build
         if: always()
-        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        shell: bash
+        run: bash scripts/ci-run-with-diagnostics.sh 'Native build' npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
       - name: Prepare installer-only downloads and SHA256 checksums
         id: collect_installers
         if: always() && steps.native_build.outcome == 'success'
