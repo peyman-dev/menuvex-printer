@@ -74,7 +74,7 @@ npm run preview:receipt                     # or: python3 tools/receipt-preview/
 npm run preview:receipt -- --width 384      # 58mm paper
 ```
 
-It asserts the invariants above before rendering: money grouping, planner labels/sizes, every planned character having a glyph in the bundled font (the U+2500 regression is covered by a negative check) and the 4096 row limit. The CI recipe (`docs/ci/checks.yml`, still an inert template until a maintainer with workflow write permission activates it) runs it and uploads the previews as the `Receipt-Design-Preview` artifact, because a passing raster test only proves the bytes are well formed, not that the design is right. The preview remains an approximation: hardware acceptance on the real model is still required.
+It asserts the invariants above before rendering: money grouping, planner labels/sizes, every planned character having a glyph in the bundled font (the U+2500 regression is covered by a negative check) and the 4096 row limit. The current installer workflows do not run this preview or upload a `Receipt-Design-Preview` artifact; run it locally when reviewing layout changes. A passing raster test only proves the bytes are well formed, not that the design is right. The preview remains an approximation: hardware acceptance on the real model is still required.
 
 Encoder and design-planner tests assert initialization/control sequences, raster header/size validation and the layout rules above. Full render hardware/screenshot baselines must be added after native compilation is available; the current live test checks actual encoding/transport handoff, not visual typography quality. The committed `docs/receipt-design/` sheets are design references produced by the preview tool, not hardware captures.
 

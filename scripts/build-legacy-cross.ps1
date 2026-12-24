@@ -204,7 +204,7 @@ foreach ($Arch in @('x86', 'x64')) {
   Run $Zig @('rc', '/fo', (Join-Path $Objects 'resources.res'), '--', $ResourceScript)
   $Output = Join-Path $Root "dist/legacy-installers/$Arch"
   New-Item -ItemType Directory -Force -Path $Output | Out-Null
-  $Binary = Join-Path $Output 'menuvex-printer-legacy.exe'
+  $Binary = Join-Path $Output 'menuvex-hub-legacy.exe'
   # `zig c++` accepts `-target <triple>` only as two arguments; the PE subsystem is left to zig
   # (-mwindows), because `-Wl,--subsystem,windows:6.01` is rejected by this linker.
   $Link = @('c++', '-target', $Target, '-municode', '-mwindows', '-O2', '-o', $Binary) +
@@ -229,8 +229,8 @@ foreach ($Arch in @('x86', 'x64')) {
   $Stream = [System.IO.File]::OpenRead($Binary)
   try { $Hash = [BitConverter]::ToString($Hasher.ComputeHash($Stream)).Replace('-', '').ToLowerInvariant() }
   finally { $Stream.Dispose(); $Hasher.Dispose() }
-  "$Hash  menuvex-printer-legacy.exe" | Set-Content -Encoding ASCII (Join-Path $Output 'SHA256SUMS.txt')
-  @{ version = '1.0.0'; platform = 'windows'; architecture = $Arch; variant = 'legacy-cross'; toolchain = 'zig/LLVM-MinGW'; minimumOs = 'Windows 7 SP1 with the Universal CRT update'; channel = 'test-candidate'; win7HardwareValidated = $false; signed = $false; binary = 'menuvex-printer-legacy.exe'; sha256 = $Hash; bytes = (Get-Item $Binary).Length } |
+  "$Hash  menuvex-hub-legacy.exe" | Set-Content -Encoding ASCII (Join-Path $Output 'SHA256SUMS.txt')
+  @{ version = '1.0.0'; platform = 'windows'; architecture = $Arch; variant = 'legacy-cross'; toolchain = 'zig/LLVM-MinGW'; minimumOs = 'Windows 7 SP1 with the Universal CRT update'; channel = 'test-candidate'; win7HardwareValidated = $false; signed = $false; binary = 'menuvex-hub-legacy.exe'; sha256 = $Hash; bytes = (Get-Item $Binary).Length } |
     ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $Output 'manifest.json')
   Write-Host "built $Binary ($Hash)"
   if ($Installer) {
@@ -238,8 +238,9 @@ foreach ($Arch in @('x86', 'x64')) {
     if (!$Nsis -or ($IsWindows -and !(Test-Path $Nsis))) {
       Write-Host "warning: NSIS not found; skipped the $Arch setup.exe (the standalone binary above is usable)."
     } else {
-      $Setup = Join-Path $Output "MenuVex-Printer-Agent-Legacy-1.0.0-windows7-$Arch-setup.exe"
+      $Setup = Join-Path $Output "MenuVex-Hub-Legacy-1.0.0-windows7-$Arch-setup.exe"
       Run $Nsis @('/WX', "/DARCH=$Arch", "/DBINARY=$Binary", "/DOUTPUT=$Setup",
+        "/DICON=$(Join-Path $Root 'src-tauri/icons/icon.ico')",
         "/DLICENSES=$(Join-Path $Root 'src-tauri/assets/OFL-NotoSansArabic.txt')",
         (Join-Path $Root 'legacy-windows/installer/setup.nsi'))
       Write-Host "packaged $Setup"

@@ -27,6 +27,77 @@ export interface PageDocument {
   html?: string;
 }
 
+export interface NetworkInterfaceInfo {
+  id: string;
+  name: string;
+  localIp: string;
+  subnet: string;
+  prefixLength: number;
+  defaultGateway: string | null;
+  status: 'connected' | 'limited' | string;
+  scanAllowed: boolean;
+}
+
+export interface DeviceCandidate {
+  id: string;
+  name: string;
+  manufacturer: string | null;
+  model: string | null;
+  ipAddress: string | null;
+  macAddress: string | null;
+  detectedService: string | null;
+  port: number | null;
+  transport: string;
+  category: string;
+  compatibilityStatus:
+    'unknown' | 'candidate' | 'identified' | 'unsupported' | 'compatible' | string;
+  discoveryMethod: string;
+  connectionStatus: string;
+  connection: PrinterConfig['connection'] | null;
+  hardwareId: string | null;
+  serialPort: string | null;
+  services: string[];
+  notes: string | null;
+}
+
+export interface DiscoveryProgress {
+  phase: string;
+  completed: number;
+  total: number;
+  message: string;
+}
+
+export type DiscoveryEvent =
+  | { type: 'started' }
+  | { type: 'device'; device: DeviceCandidate }
+  | { type: 'progress'; progress: DiscoveryProgress }
+  | { type: 'sourceError'; source: string; code: string; message: string }
+  | { type: 'complete'; stopped: boolean; count: number };
+
+export interface DeviceTestResult {
+  candidateId: string;
+  reached: boolean;
+  identityVerified: boolean;
+  operational: boolean;
+  message: string;
+}
+
+export interface RegisteredDevice {
+  id: string;
+  name: string;
+  category: string;
+  transport: string;
+  address: string | null;
+  detectedService: string | null;
+  port: number | null;
+  compatibilityStatus: string;
+  connectionStatus: string;
+  discoveryMethod: string;
+  configuredAt: number;
+  connection: PrinterConfig['connection'] | null;
+  notes: string | null;
+}
+
 /**
  * Optional helper for the MenuVex page: hand the captured `data:` URL to the desktop agent and get
  * the image it will print back. The agent refuses (and explains) an image whose width is not the
@@ -66,7 +137,36 @@ export const api = {
   queue: () => rpc<PrintJob[]>('queue.list'),
   status: () => rpc<AgentStatus>('agent.status'),
   discover: () => call<UsbDevice[]>('discover_usb'),
-  discoverNetwork: () => rpc<{ host: string; port: number }[]>('discover.network'),
+  networkInterfaces: () => call<NetworkInterfaceInfo[]>('network_interfaces'),
+  startDiscovery: (interfaceId?: string, subnet?: string) =>
+    call<void>('start_device_discovery', {
+      interfaceId: interfaceId ?? null,
+      subnet: subnet ?? null,
+    }),
+  stopDiscovery: () => call<boolean>('stop_device_discovery'),
+  testDiscoveredDevice: (candidateId: string) =>
+    call<DeviceTestResult>('test_discovered_device', { candidateId }),
+  registerDiscoveredDevice: (
+    candidateId: string,
+    name: string,
+    paperMm: number,
+    widthDots: number,
+  ) =>
+    call<RegisteredDevice>('register_discovered_device', {
+      candidateId,
+      name,
+      confirmedByUser: true,
+      paperMm,
+      widthDots,
+    }),
+  registeredDevices: () => call<RegisteredDevice[]>('registered_devices'),
+  removeRegisteredDevice: (deviceId: string) =>
+    call<void>('remove_registered_device', { deviceId }),
+  ignoredDevices: () => call<string[]>('ignored_devices'),
+  ignoreDiscoveredDevice: (candidateId: string) =>
+    call<void>('ignore_discovered_device', { candidateId }),
+  restoreIgnoredDevice: (candidateId: string) =>
+    call<void>('restore_ignored_device', { candidateId }),
   installed: () => rpc<{ queueName: string }[]>('printers.installed'),
   clearQueue: () => rpc<{ cancelled: number; removed: number }>('queue.clear'),
   test: (printerId: string) =>

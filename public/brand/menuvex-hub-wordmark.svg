@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 180" role="img" aria-label="MenuVex Hub — مرکز اتصال هوشمند تجهیزات منووکس">
+  <g transform="translate(16 18) scale(.28)">
+    <rect width="512" height="512" rx="118" fill="#15283d"/>
+    <path d="M163 173 256 255 349 173M256 255v105M163 173v166M349 173v166" fill="none" stroke="#8fbaff" stroke-linecap="round" stroke-linejoin="round" stroke-width="27"/>
+    <path d="M163 339h186" fill="none" stroke="#6bd0bd" stroke-linecap="round" stroke-width="27"/>
+    <circle cx="163" cy="173" r="38" fill="#f5f8fc"/><circle cx="349" cy="173" r="38" fill="#f5f8fc"/>
+    <circle cx="163" cy="339" r="38" fill="#6bd0bd"/><circle cx="349" cy="339" r="38" fill="#6bd0bd"/>
+    <circle cx="256" cy="255" r="53" fill="#2d72dc" stroke="#f5f8fc" stroke-width="14"/><circle cx="256" cy="255" r="15" fill="#f5f8fc"/>
+  </g>
+  <text x="185" y="82" fill="#17293d" font-family="Arial, sans-serif" font-size="55" font-weight="700">MenuVex Hub</text>
+  <text x="185" y="132" fill="#5d6d80" font-family="Arial, sans-serif" font-size="26">مرکز اتصال هوشمند تجهیزات منووکس</text>
+</svg>

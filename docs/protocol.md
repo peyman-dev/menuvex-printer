@@ -40,7 +40,7 @@ Every request has `version: 1`, unique correlation `requestId`, and `type`. Unkn
 | `hello`, `ping`      | none                       | version, agentVersion                                                      |
 | `agent.status`       | none                       | ready, agentVersion, port, routes, serverError; Legacy adds `capabilities` |
 | `printers.list`      | none                       | configured printers with status; Legacy adds per-printer `rawPassthrough`  |
-| `discover.network`   | none                       | LAN candidates `[{host, port}]` on port 9100                               |
+| `discover.network`   | none                       | deprecated; returns `DISCOVERY_REQUIRES_SELECTION` to prevent implicit scans |
 | `printers.installed` | none                       | OS print queues `[{queueName}]` (spooler/CUPS)                             |
 | `printer.get`        | printerId                  | one configured printer                                                     |
 | `printer.save`       | printer                    | the saved printer (create or update by id)                                 |
@@ -76,7 +76,7 @@ Error response:
 
 Malformed envelopes may not have a usable requestId; server sends an uncorrelated error and closes. SDK validates envelopes **and** method-specific response data, uses request deadlines and rejects pending promises on disconnect.
 
-`discover.network` performs a passive scan of the local subnet for hosts accepting a RAW TCP connection on port 9100 and returns candidates `[{host, port}]`; it never sends print data. A candidate is only confirmed by `printer.test`. This lets the web app list printers without the operator finding IPs through OS tools.
+`discover.network` remains in the version-1 envelope only for compatibility and now returns `DISCOVERY_REQUIRES_SELECTION`; it no longer scans an implicit `/24` or guessed fallback network. In MenuVex Hub, the operator must explicitly choose a currently connected private interface and an in-range subnet before the bounded Tauri discovery command runs. The SDK's historical `discoverNetwork()` helper is deprecated for this reason. A discovered endpoint is still only a candidate; protocol-specific testing and explicit registration are separate actions.
 
 `printers.installed` lists the print queues already installed on the operating system (`EnumPrinters` on Windows, `lpstat -e` on CUPS platforms) as `[{queueName}]`, for configuring a `spooler` connection. Both agents answer it.
 
@@ -148,7 +148,7 @@ its own — so the paper cannot drift from the website design.
 
 ### Printing exactly the bytes the website already prints
 
-A Printer Agent can sit on a **USB or Windows-queue** printer while the site keeps the exact byte
+MenuVex Hub can use a **USB or Windows-queue** printer while the site keeps the exact byte
 stream it already sends to a LAN printer. Send that stream as a raw document and the agent
 transports it **verbatim** — no rendering, no font substitution, no added initialize, feed or cut:
 

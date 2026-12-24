@@ -1,6 +1,6 @@
-# MenuVex Printer Agent Legacy — Windows 7 SP1 candidate
+# MenuVex Hub Legacy — Windows 7 SP1 candidate
 
-A separate C++17 / Win32 implementation for older cashier computers. It does not replace the modern Rust/Tauri agent. No Electron, WebView2, Node.js, Rust toolchain or browser extension is required on the cashier's computer. The application uses static MSVC runtime linkage; the installer is per-user NSIS.
+A separate C++17 / Win32 print-only implementation for older cashier computers. It does not replace MenuVex Hub's modern Rust/Tauri device center and does not implement its multi-transport discovery. No Electron, WebView2, Node.js, Rust toolchain or browser extension is required on the cashier's computer. The application uses static MSVC runtime linkage; the installer is per-user NSIS.
 
 **Page printing (the screen itself):** a `page` document is the finished page from the website
 (`png` rendered at the printer's exact dot width plus an optional `html` copy). It is decoded with
@@ -31,7 +31,7 @@ in the local printer profile. Direct LAN profiles report `false` to preserve the
 - Native Win32 window, system tray, close-to-hide, explicit Quit, single-instance mutex and optional default-on HKCU login startup.
 - Windows installed-printer discovery (local and connected Windows queues), named persistent profiles, invoice/kitchen/bar routes, independent test print and queue/cancel UI. The queues are also exposed over the protocol as `printers.installed`, and `queue.clear` empties the queue (cancels queued jobs, deletes finished history, never touches a `printing` job) — both identical to the modern agent.
 - Windows RAW spooler transport using OpenPrinter/StartDocPrinter/WritePrinter. Printer drivers must pass ESC/POS unchanged; do not use XPS/host-based-only drivers. No WinUSB driver replacement is performed.
-- Direct LAN TCP/9100 transport (Winsock2) to a private RFC1918 IPv4 with a configurable port and deadlines, mirroring the modern Agent's rules (no DNS, public, loopback or link-local). A per-printer connection-type selector chooses a Windows queue or a LAN IP, plus a "check connection" probe.
+- Direct LAN TCP/9100 transport (Winsock2) to a manually entered private RFC1918 IPv4 with a configurable port and deadlines (no DNS, public, loopback or link-local). A per-printer connection-type selector chooses a Windows queue or a LAN IP, plus a connection probe. Automatic network scanning is disabled in this Legacy build.
 - SQLite WAL + FULL sync, immutable profile snapshots, unique logical IDs, 256-active-job cap, FIFO per printer, crash recovery, safe pre-submission retries, no automatic replay after uncertain submission.
 - `page` document (PNG rendered by the website at `widthDots`, optional HTML fallback) printed
   as received: WIC decode → 1-bit dots → bounded GS v 0 stripes → feed + optional cut. No local
@@ -76,11 +76,11 @@ powershell -NoProfile -File scripts/build-legacy.ps1
 Outputs, only after tests/import audit/NSIS succeed:
 
 ```text
-dist/legacy-installers/x86/MenuVex-Printer-Agent-Legacy-1.0.0-windows7-x86-setup.exe
-dist/legacy-installers/x64/MenuVex-Printer-Agent-Legacy-1.0.0-windows7-x64-setup.exe
+dist/legacy-installers/x86/MenuVex-Hub-Legacy-1.0.0-windows7-x86-setup.exe
+dist/legacy-installers/x64/MenuVex-Hub-Legacy-1.0.0-windows7-x64-setup.exe
 ```
 
-The installers come from the dedicated `MenuVex Legacy (Windows 7) installer` workflow (`.github/workflows/legacy-win7-installer.yml`), which runs this script on a Windows runner: start it from **Actions → Run workflow** or open a pull request that touches `legacy-windows/**`, then download the `MenuVex-Legacy-Windows7` artifact (14-day retention). The modern `MenuVex-Installer-Windows-x64` artifact contains **only** the Windows 10/11 agent: never give a Windows 7 cashier its root setup.exe. Each legacy folder includes a checksum, manifest, import audit and redistribution licenses; the run page also lists every file with its SHA-256.
+The installers come from the dedicated `MenuVex Hub Legacy (Windows 7) installer` workflow (`.github/workflows/legacy-win7-installer.yml`), which runs this script on a Windows runner: start it from **Actions → Run workflow** or open a pull request that touches `legacy-windows/**`, then download the `MenuVex-Hub-Legacy-Windows7` artifact (14-day retention). The modern `MenuVex-Installer-Windows-x64` artifact contains **only** the Windows 10/11 agent: never give a Windows 7 cashier its root setup.exe. Each legacy folder includes a checksum, manifest, import audit and redistribution licenses; the run page also lists every file with its SHA-256.
 
 ### Building on Linux/macOS (no Visual Studio)
 

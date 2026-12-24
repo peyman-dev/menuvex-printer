@@ -18,32 +18,30 @@ Disable autostart in development Settings to avoid registering a transient `targ
 
 - `sdk/tests/client.test.ts`: isolated test-only socket, real WebCrypto and fake IndexedDB test backend. Auth, single persistent connection, reconnect refresh, duplicate coalescing, ID conflict, subscriptions, control-byte rejection, key persistence/non-extractability, origin binding, durable migration assignment and no fallback after uncertain sends.
 - Rust inline unit tests: strict protocol, origins/HMAC replay, network target validation, ESC/POS bytes/raster dimensions, receipt design planner (`print/layout.rs`: money grouping, writing direction, columns, emphasis, footer/order-number handling), config bounds, queue persistence, dedup, conflict, retry/backoff/cancel, crash recovery, test-only transport pipeline.
-- `npm run preview:receipt`: renders the receipt design to PNG with HarfBuzz on the bundled font and asserts the planner invariants against `print/layout.rs`, font glyph coverage of every planned character and the 4096 row limit (requires `python3 -m pip install uharfbuzz freetype-py pillow`). The CI recipe in the inactive `docs/ci/checks.yml` template runs it and uploads the images as the `Receipt-Design-Preview` artifact once activated; until then the images are local only. See [tools/receipt-preview](../tools/receipt-preview/README.md).
+- `npm run preview:receipt`: renders the receipt design to PNG with HarfBuzz on the bundled font and asserts the planner invariants against `print/layout.rs`, font glyph coverage of every planned character and the 4096 row limit (requires `python3 -m pip install uharfbuzz freetype-py pillow`). The active installer workflows do not run this preview; run it locally before reviewing receipt-layout changes. See [tools/receipt-preview](../tools/receipt-preview/README.md).
 - `server::integration::sdk_to_real_agent`: real loopback WebSocket, actual Rust auth, SQLite, actual Persian renderer and a `#[cfg(test)]` counting transport. It launches `sdk/tests/live.test.ts` through npm; the **real SDK** submits and repeats a job; the test asserts one transport handoff. No keychain/hardware is required for this test. `npm ci` must precede Cargo tests.
 - `npm test` alone intentionally skips the live test unless the Rust harness supplies an ephemeral port/secret. Never interpret that skip as an integration pass. Test secrets are scoped to the test child environment; production does not support environment-based key overrides.
 
-## Evidence from this session (2026-09-17)
+## Evidence from this checkout (2026-12-07)
 
-| Check                                   | Result                                                                          |
-| --------------------------------------- | ------------------------------------------------------------------------------- |
-| Initial whole repository inspection     | Complete, only README present                                                   |
-| `npm ci` / dependency install           | Successful                                                                      |
-| `npm run build`                         | TypeScript + Vite production UI passed                                          |
-| `npm test`                              | 17 passed; live Rust integration skipped                                        |
-| `npm audit`                             | Zero reported vulnerabilities at check time                                     |
-| `npm run tauri -- icon assets/icon.svg` | Desktop icons generated successfully                                            |
-| Rust parse/format pass                  | Syntax parsed by prettier-plugin-rust; **not a type check**                     |
-| `npm run tauri -- info`                 | Reports missing Rust/Cargo, WebKit/GTK prerequisites                            |
-| Rust installation / apt dependencies    | Blocked by TLS/network failures to toolchain, crates index and Debian endpoints |
-| Rust compilation/unit/integration tests | Not run                                                                         |
-| Windows/Linux/macOS installers          | Not built locally; candidate CI provided, not executed                          |
-| Real printer / installed PWA / signing  | Not tested; required release gates                                              |
+| Check                                             | Result                                                                              |
+| ------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `npm ci --ignore-scripts --no-audit --no-fund`    | Passed                                                                              |
+| `npm run build`                                   | TypeScript and Vite production build passed                                         |
+| `npm test`                                        | 27 passed; 1 live Rust integration test skipped                                     |
+| `node --test scripts/tests/*.test.mjs`            | 5 installer-collector tests passed                                                  |
+| `git diff --check` and Tauri JSON parsing         | Passed                                                                              |
+| Rust/Cargo/rustfmt                                | Not installed; Rust compilation, formatting and unit/integration tests were not run |
+| CMake, NSIS and PowerShell                        | Not installed; Windows Legacy build and installer were not run                      |
+| Native desktop bundles, signing and real hardware | Not tested; no compatibility or physical-print validation is claimed                |
 
-The first successful Cargo resolution must produce a reviewed `src-tauri/Cargo.lock`. Commit that lock and use `--locked` for subsequent release builds. Do not fabricate one without resolving the real dependency graph. The inactive CI template at `docs/ci/checks.yml` includes native compilation/test steps rather than skipping them. An authorized maintainer must activate it under `.github/workflows/checks.yml`; the current GitHub connection lacks workflow-write permission.
+The active installer workflows are `.github/workflows/installers.yml` and `.github/workflows/legacy-win7-installer.yml`; they build unsigned test candidates. Check Actions for the run associated with the exact commit before using an artifact. The current local checkout has not had its Rust or Windows-native changes verified by a build.
+
+The active modern workflow resolves Cargo dependencies and uploads its generated `Cargo.lock` separately for review. Before a production release, review and commit the real lockfile, then build with locked dependencies. Do not fabricate a lockfile without resolving the actual dependency graph.
 
 ## Formatting
 
-`npx prettier --write src sdk docs README.md '*.json' vite.config.ts` for TypeScript/CSS/docs; `cargo fmt --manifest-path src-tauri/Cargo.toml` when Rust is available. Rust in this checkout was formatted with an external JS Rust parser because rustfmt was unavailable; normalize with rustfmt in the native verification pass.
+Use `npx prettier --write src sdk docs README.md '*.json' vite.config.ts` for TypeScript/CSS/docs, and `cargo fmt --manifest-path src-tauri/Cargo.toml` for Rust. `rustfmt` is not installed in this workspace, so Rust formatting remains pending native verification.
 
 ## Subsequent operator-reported native verification
 

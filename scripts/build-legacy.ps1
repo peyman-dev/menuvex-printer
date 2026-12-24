@@ -40,7 +40,7 @@ foreach ($Arch in @('x86','x64')) {
   Run-Native 'cmake' @('-S', (Join-Path $Root 'legacy-windows'), '-B', $Build, '-G','Visual Studio 17 2022','-A',$Platform)
   Run-Native 'cmake' @('--build',$Build,'--config','Release','--parallel','2')
   Run-Native 'ctest' @('--test-dir',$Build,'-C','Release','--output-on-failure')
-  $Binary = Join-Path $Build 'Release\menuvex-printer-legacy.exe'
+  $Binary = Join-Path $Build 'Release\menuvex-hub-legacy.exe'
   $Output = Join-Path $Root "dist\legacy-installers\$Arch"
   New-Item -ItemType Directory -Force -Path $Output | Out-Null
   $Imports = & $Dumpbin.FullName /imports $Binary
@@ -59,8 +59,8 @@ foreach ($Arch in @('x86','x64')) {
   foreach ($File in $Licenses) { if (!(Test-Path $File)) { throw "Missing third-party license: $File" }; $LicenseText += "`r`n--- $([IO.Path]::GetFileName($File)) ---`r`n" + (Get-Content $File -Raw) }
   $LicenseOut = Join-Path $Output 'THIRD-PARTY-LICENSES.txt'
   $LicenseText | Set-Content -Encoding UTF8 $LicenseOut
-  $Installer = Join-Path $Output "MenuVex-Printer-Agent-Legacy-1.0.0-windows7-$Arch-setup.exe"
-  Run-Native $Nsis @('/WX', "/DARCH=$Arch", "/DBINARY=$Binary", "/DOUTPUT=$Installer", "/DLICENSES=$LicenseOut", (Join-Path $Root 'legacy-windows\installer\setup.nsi'))
+  $Installer = Join-Path $Output "MenuVex-Hub-Legacy-1.0.0-windows7-$Arch-setup.exe"
+  Run-Native $Nsis @('/WX', "/DARCH=$Arch", "/DBINARY=$Binary", "/DOUTPUT=$Installer", "/DICON=$(Join-Path $Root 'src-tauri\icons\icon.ico')", "/DLICENSES=$LicenseOut", (Join-Path $Root 'legacy-windows\installer\setup.nsi'))
   # Use .NET directly: a PowerShell 7 parent can pass a module path that hides
   # Windows PowerShell's Get-FileHash function from this child process.
   $Hasher = [System.Security.Cryptography.SHA256]::Create()

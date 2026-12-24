@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "MenuVex Printer Agent",
+  "productName": "MenuVex Hub",
   "version": "1.0.0",
   "identifier": "ir.menuvex.printer",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "MenuVex Printer Agent",
+        "title": "MenuVex Hub",
         "width": 1000,
         "height": 760,
         "minWidth": 640,
@@ -21,13 +21,13 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data: blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; frame-src 'none'; base-uri 'none'"
     }
   },
   "bundle": {
     "active": true,
     "targets": "all",
-    "shortDescription": "Local thermal printing for MenuVex",
+    "shortDescription": "Device connectivity and management for MenuVex",
     "category": "Utility",
     "windows": {
       "nsis": {

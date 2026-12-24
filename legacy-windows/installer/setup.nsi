@@ -12,16 +12,21 @@ Unicode true
 !ifndef OUTPUT
  !error "Define OUTPUT installer path"
 !endif
-Name "MenuVex Printer Agent Legacy (test candidate)"
+!ifndef ICON
+ !error "Define the branded MenuVex Hub icon path"
+!endif
+Name "MenuVex Hub Legacy (test candidate)"
 OutFile "${OUTPUT}"
 InstallDir "$LOCALAPPDATA\Programs\MenuVexPrinterLegacy"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
+!define MUI_ICON "${ICON}"
+!define MUI_UNICON "${ICON}"
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
-!define MUI_FINISHPAGE_RUN "$INSTDIR\menuvex-printer-legacy.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\menuvex-hub-legacy.exe"
 !insertmacro MUI_PAGE_FINISH
 !insertmacro MUI_UNPAGE_CONFIRM
 !insertmacro MUI_UNPAGE_INSTFILES
@@ -30,7 +35,7 @@ Function CheckRunning
  System::Call 'kernel32::OpenMutexW(i 0x100000, i 0, w "Local\MenuVexPrinterLegacy.SingleInstance") p.r0'
  ${If} $0 != 0
   System::Call 'kernel32::CloseHandle(p r0)'
-  MessageBox MB_OK|MB_ICONEXCLAMATION "Quit MenuVex Legacy from its system tray menu before installing. Do not interrupt active prints."
+  MessageBox MB_OK|MB_ICONEXCLAMATION "Quit MenuVex Hub Legacy from its system tray menu before installing. Do not interrupt active prints."
   Abort
  ${EndIf}
 FunctionEnd
@@ -61,10 +66,15 @@ Section "Install"
  File "..\THIRD-PARTY-NOTICES.md"
  File "${LICENSES}"
  WriteUninstaller "$INSTDIR\Uninstall.exe"
- CreateDirectory "$SMPROGRAMS\MenuVex Printer Agent Legacy"
- CreateShortcut "$SMPROGRAMS\MenuVex Printer Agent Legacy\MenuVex Printer Agent Legacy.lnk" "$INSTDIR\menuvex-printer-legacy.exe"
- CreateShortcut "$SMPROGRAMS\MenuVex Printer Agent Legacy\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "DisplayName" "MenuVex Printer Agent Legacy"
+ ; Remove the previous public shortcut names during in-place upgrades; keep the legacy data/keychain paths intact.
+ Delete "$SMPROGRAMS\MenuVex Printer Agent Legacy\MenuVex Printer Agent Legacy.lnk"
+ Delete "$SMPROGRAMS\MenuVex Printer Agent Legacy\Uninstall.lnk"
+ RMDir "$SMPROGRAMS\MenuVex Printer Agent Legacy"
+ Delete "$INSTDIR\menuvex-printer-legacy.exe"
+ CreateDirectory "$SMPROGRAMS\MenuVex Hub Legacy"
+ CreateShortcut "$SMPROGRAMS\MenuVex Hub Legacy\MenuVex Hub Legacy.lnk" "$INSTDIR\menuvex-hub-legacy.exe"
+ CreateShortcut "$SMPROGRAMS\MenuVex Hub Legacy\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "DisplayName" "MenuVex Hub Legacy"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "DisplayVersion" "1.0.0"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "UninstallString" '"$INSTDIR\Uninstall.exe"'
  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "NoModify" 1
@@ -82,9 +92,13 @@ Section "Uninstall"
  SetShellVarContext current
  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "MenuVexPrinterLegacy"
  DeleteRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy"
+ Delete "$SMPROGRAMS\MenuVex Hub Legacy\MenuVex Hub Legacy.lnk"
+ Delete "$SMPROGRAMS\MenuVex Hub Legacy\Uninstall.lnk"
+ RMDir "$SMPROGRAMS\MenuVex Hub Legacy"
  Delete "$SMPROGRAMS\MenuVex Printer Agent Legacy\MenuVex Printer Agent Legacy.lnk"
  Delete "$SMPROGRAMS\MenuVex Printer Agent Legacy\Uninstall.lnk"
  RMDir "$SMPROGRAMS\MenuVex Printer Agent Legacy"
+ Delete "$INSTDIR\menuvex-hub-legacy.exe"
  Delete "$INSTDIR\menuvex-printer-legacy.exe"
  Delete "$INSTDIR\OFL-NotoSansArabic.txt"
  Delete "$INSTDIR\THIRD-PARTY-NOTICES.md"

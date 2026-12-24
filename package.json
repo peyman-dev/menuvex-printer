@@ -1,5 +1,5 @@
 {
-  "name": "menuvex-printer-agent",
+  "name": "menuvex-hub",
   "version": "1.0.0",
   "private": true,
   "type": "module",
@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@tauri-apps/api": "2.7.0",
+    "lucide-react": "^1.95.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "zod": "^4.6.7"
@@ -25,8 +26,11 @@
     "@types/react-dom": "^19.1.0",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^4.7.0",
+    "autoprefixer": "^10.7.1",
     "fake-indexeddb": "^6.2.0",
+    "postcss": "^8.5.35",
     "prettier": "^3.9.7",
+    "tailwindcss": "^3.4.19",
     "typescript": "~5.9.2",
     "vite": "^6.4.6",
     "vitest": "^4.1.12",

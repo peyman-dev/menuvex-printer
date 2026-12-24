@@ -1,7 +1,7 @@
 name: Build MenuVex Installers
 on:
   push:
-    branches: ['arena/01a0affb-menuvex-printer']
+    branches: ['main', 'arena/**']
   pull_request:
   workflow_dispatch:
 permissions:

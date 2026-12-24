@@ -365,6 +365,10 @@ export class PrinterAgentClient {
   getPrinters(): Promise<Printer[]> {
     return this.rpc('printers.list', {}, z.array(printerSchema));
   }
+  /**
+   * @deprecated The legacy RPC cannot prove which interface/subnet the operator authorized and
+   * intentionally returns DISCOVERY_REQUIRES_SELECTION. Use MenuVex Hub's explicit discovery UI.
+   */
   discoverNetwork(): Promise<DiscoveredNetworkPrinter[]> {
     return this.rpc('discover.network', {}, z.array(discoveredNetworkPrinterSchema));
   }

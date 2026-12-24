@@ -1,17 +1,17 @@
-# Frontend-agent prompt: integrate MenuVex printer support
+# Frontend-agent prompt: integrate MenuVex Hub
 
-Use this prompt when asking a coding agent to add printer-agent support to the MenuVex frontend. Keep the integration additive: the existing browser printing path and business/order logic must continue to work.
+Use this prompt when integrating the MenuVex Hub local device service with the MenuVex frontend. Keep integration additive: existing browser printing paths and business/order logic must continue to work.
 
 ---
 
-You are working on the MenuVex frontend. Integrate the local MenuVex Printer Agent using the official SDK already published from this repository. Do not implement a second WebSocket protocol, WebUSB transport, ESC/POS encoder, or print queue in the frontend.
+You are working on the MenuVex frontend. Integrate the local MenuVex Hub print service using the compatible SDK published from this repository. Do not implement a second WebSocket protocol, WebUSB transport, ESC/POS encoder, or print queue in the frontend.
 
 ## Required behavior
 
 1. Use one long-lived `PrinterAgentClient` per application and the SDK's `MenuVexAgentPrinter`/routing helpers. Pair through the application's existing pairing UI and let the SDK store the secret as a non-extractable WebCrypto key. Never log, persist, or send the pairing secret to an application server.
 2. The agent listens on the configured loopback port (default `8765`). In browser code, use the SDK's relative/local-agent behavior; do not point browser-facing code at a sandbox, development server, or another machine's `localhost`.
 3. Check `spoolerQueueName(printer.connection)` **before** checking `connection.type`. A defined queue name means the descriptor is an installed OS print queue; show it as a spooler and never call `navigator.usb`, request a USB permission, or route it through the legacy WebUSB printer. This works for both `{ type: "spooler", queueName }` and the backward-compatible USB-shaped descriptor `{ type: "usb", vendorId: 0, productId: 0, serial: "queue:<queue name>", ... }`.
-4. Continue to support real USB and private-LAN printers. Do not interpret a normal nonzero USB VID/PID descriptor as a spooler. `printers.installed` lists OS queues; `discover.network` returns unconfirmed candidates. A successful probe is not proof that paper printed—ask the operator to inspect a test print.
+4. Continue to support real USB and private-LAN printers. Do not interpret a normal nonzero USB VID/PID descriptor as a spooler. `printers.installed` lists OS queues. The legacy `discover.network` RPC and SDK `discoverNetwork()` method are deprecated and return `DISCOVERY_REQUIRES_SELECTION`; all automatic subnet scans must run in the Hub UI after an operator explicitly chooses a local interface and authorized subnet. A successful probe is not proof that paper printed—ask the operator to inspect a test print.
 5. Treat `completed` as transport/spooler handoff, not proof of physical output. Use stable unique job IDs derived from the order/print purpose and never silently create a new ID to retry an uncertain result. On reconnect, refresh queue state and reconcile by job ID rather than automatically replaying.
 6. **The printed design belongs to the website.** Never let the agent lay out a receipt that the app already designs, and never let two printers of the same role print two different designs. Choose exactly one of these per printer role:
    - `document: { type: 'escpos', data: base64(bytes) }` (or `commands: [...]` for short sequences) — the **exact byte stream the app already sends to a LAN printer**. The agent forwards it verbatim (no fonts, no added initialize/feed/cut), so LAN and USB print the identical receipt. This is the right document when the app already produces ESC/POS.

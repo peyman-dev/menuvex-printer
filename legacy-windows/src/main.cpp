@@ -148,7 +148,7 @@ struct App {
                     MB_OK | MB_ICONWARNING);
     }
     void update_title() {
-        std::wstring title = L"منووکس پرینتر — Legacy";
+        std::wstring title = L"MenuVex Hub Legacy";
         if (server && server->ready())
             title += L" | 127.0.0.1:" + std::to_wstring(server->port()) + L" آماده";
         else
@@ -211,7 +211,7 @@ struct App {
         data.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
         data.uCallbackMessage = Tray;
         data.hIcon = icon;
-        lstrcpynW(data.szTip, L"منووکس پرینتر — Legacy", 128);
+        lstrcpynW(data.szTip, L"MenuVex Hub Legacy", 128);
         return data;
     }
     // NIM_ADD is refused when the icon already exists (e.g. a timed-out add that completed later),
@@ -599,7 +599,7 @@ struct App {
         auto j = store->enqueue(id, selected,
                                 {{"type", "receipt"},
                                  {"lines",
-                                  {u8"آزمون چاپ فارسی — سلام دنیا", "MenuVex Legacy",
+                                  {u8"آزمون چاپ فارسی — سلام دنیا", "MenuVex Hub Legacy",
                                    u8"۱۲۳۴۵۶۷۸۹۰ / 0123456789"}}});
         server->event({{"type", "print.queued"}, {"version", 1}, {"job", j}});
         wake.notify_one();
@@ -660,7 +660,7 @@ void label(HWND w, const wchar_t *s, int x, int y, int width = 150) {
 }
 void create_ui(HWND w) {
     control(w, L"STATIC",
-            L"منووکس پرینتر — نسخهٔ Legacy | ویندوز ۷ SP1 و جدیدتر | آزمایشی", Status, 20, 14, 930,
+            L"MenuVex Hub Legacy · چاپ · ویندوز ۷ SP1 و جدیدتر · نسخهٔ آزمایشی", Status, 20, 14, 930,
             40);
     label(w, L"پرینترهای شما", 20, 60, 300);
     control(w, L"LISTBOX", L"", PrinterList, 20, 82, 930, 74, LBS_NOTIFY | WS_VSCROLL);
@@ -815,7 +815,7 @@ LRESULT CALLBACK window_proc(HWND w, UINT message, WPARAM wp, LPARAM lp) {
                 SetForegroundWindow(w);
             } else if (lp == WM_RBUTTONUP) {
                 HMENU menu = CreatePopupMenu();
-                AppendMenuW(menu, MF_STRING, Open, L"باز کردن منووکس");
+                AppendMenuW(menu, MF_STRING, Open, L"باز کردن MenuVex Hub");
                 AppendMenuW(menu, MF_STRING, Quit, L"خروج از برنامه");
                 POINT pt;
                 GetCursorPos(&pt);
@@ -932,7 +932,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_WINDOW + 1);
         RegisterClassW(&wc);
         state.window =
-            CreateWindowExW(0, wc.lpszClassName, L"منووکس پرینتر — Legacy",
+            CreateWindowExW(0, wc.lpszClassName, L"MenuVex Hub Legacy",
                             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, CW_USEDEFAULT,
                             CW_USEDEFAULT, 970, 820, nullptr, nullptr, instance, nullptr);
         if (!state.window)
@@ -979,7 +979,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, LPWSTR, int) {
         result = 0;
     } catch (const std::exception &e) {
         MessageBoxW(nullptr, mv::wide(e.what()).c_str(),
-                    L"منووکس Legacy — خطای راه‌اندازی",
+                    L"MenuVex Hub Legacy — خطای راه‌اندازی",
                     MB_OK | MB_ICONERROR);
     }
     CloseHandle(mutex);
