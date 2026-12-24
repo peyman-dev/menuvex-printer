@@ -1,9 +1,9 @@
-name: MenuVex Legacy (Windows 7) installer
+name: MenuVex Hub Legacy (Windows 7) installer
 
 # The modern agent (`installers.yml`) targets Windows 10/11 x64 with WebView2. Windows 7 SP1
 # cashier PCs need the separate native Legacy build, which is MSVC + NSIS only and therefore
 # cannot be produced on the Linux/macOS runners. This job is the documented way to obtain
-# `MenuVex-Printer-Agent-Legacy-1.0.0-windows7-<arch>-setup.exe` without a build machine of your
+# `MenuVex-Hub-Legacy-1.0.0-windows7-<arch>-setup.exe` without a build machine of your
 # own. It is a test candidate: unsigned, and not a Windows 7 compatibility certificate.
 on:
   workflow_dispatch:
@@ -49,7 +49,7 @@ jobs:
         run: |
           $root = Join-Path (Get-Location) 'dist/legacy-installers'
           if (!(Test-Path $root)) { Write-Host 'No dist/legacy-installers output.'; exit 0 }
-          Add-Content $env:GITHUB_STEP_SUMMARY '### MenuVex Legacy (Windows 7) installers'
+          Add-Content $env:GITHUB_STEP_SUMMARY '### MenuVex Hub Legacy (Windows 7) installers'
           Add-Content $env:GITHUB_STEP_SUMMARY ''
           Add-Content $env:GITHUB_STEP_SUMMARY 'Unsigned `test-candidate`: not a Windows 7 compatibility certificate.'
           Add-Content $env:GITHUB_STEP_SUMMARY ''
@@ -64,7 +64,7 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: MenuVex-Legacy-Windows7
+          name: MenuVex-Hub-Legacy-Windows7
           path: dist/legacy-installers/
           if-no-files-found: error
           retention-days: 14

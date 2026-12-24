@@ -20,6 +20,39 @@ Agent قدیمی (Legacy) روی «ویندوز ۷ SP1 و جدیدتر» اجر�
 | لینوکس       | USB مستقیم libusb + مجوز udev                | Agent مدرن                         |
 | مک           | USB مستقیم libusb + دسترسی USB/Keychain      | Agent مدرن                         |
 
+## چرا فیش USB با فیش LAN فرق داشت؟
+
+Agent فقط وقتی طرح را بازسازی نمی‌کند که سند `page` یا `escpos` باشد. در مسیر Legacy ویندوز، اگر
+وب‌سایت در پاسخ پروفایل صف USB/Windows مقدار `rawPassthrough: true` را نبیند، برای سازگاری به
+`receipt`/`invoice` برمی‌گردد و Agent خودش فیش را می‌چیند؛ همین علت تفاوت با LAN بود. Legacy اکنون
+این قابلیت را برای هر پروفایل `spooler` در پاسخ‌های `printers.list`، `printer.get` و `printer.save`
+اعلام می‌کند. با نسخهٔ فعلی وب‌سایت که این پرچم را می‌خواند، نیازی به تغییر کد سایت نیست؛ وب‌سایت
+باید خودکار همان بایت‌های آماده را برای صف USB هم بفرستد.
+
+سند نهایی که باید به Legacy برسد چنین است:
+
+```ts
+document: { type: 'escpos', data: base64(sameBytesAsLan) }   // یا commands: [27, 64, ...]
+```
+
+در SDK تابع آمادهٔ `escposDocument(bytes)` همین کار را می‌کند:
+
+```ts
+import { escposDocument } from '@menuvex/printer-agent';
+
+await printerAgent.print({
+  jobId: `order:${order.id}:raw`,
+  printerId: printer.id,
+  document: escposDocument(sameBytesAsLan), // همان بایت‌های مسیر LAN/9100
+});
+```
+
+Agent این بایت‌ها را بدون هیچ تغییری (بدون initialize/feed/cut اضافه و بدون تغییر قلم) به صف ویندوز
+می‌دهد، پس کاغذ USB و LAN یکسان می‌شود. حداکثر ۱ مگابایت و باید با یک فرمان شناخته‌شدهٔ ESC/POS شروع
+شود؛ وگرنه کار با `RAW_ESC_POS_INVALID` رد می‌شود و هیچ چیز چاپ نمی‌شود. در پنجرهٔ Agent نوع سند هر
+کار (`invoice` / `receipt` / `page` / `escpos`) ابتدای ردیف نوشته می‌شود تا همین موضوع روی صندوق
+قابل بررسی باشد. جزئیات: [`protocol.md`](protocol.md#printing-exactly-the-bytes-the-website-already-prints).
+
 ## ویندوز ۷ (Agent قدیمی / Legacy)
 
 1. پرینتر USB را وصل کنید و درایور کارخانه‌ای آن را نصب کنید (تست چاپ خود ویندوز باید کار کند).
@@ -43,14 +76,14 @@ USB مستقیم با libusb. یک‌بار مجوز udev را طبق [`linux.md
 
 USB مستقیم با libusb. Agent را از DMG به Applications منتقل کنید؛ دسترسی USB/Keychain را تأیید کنید → «جستجوی USB» → انتخاب → «چاپ آزمایشی». جزئیات در [`macos.md`](macos.md).
 
-## پیدا کردن IP پرینترهای LAN (بدون cmd/PowerShell)
+## جستجوی ایمن شبکهٔ محلی
 
-اگر پرینترها با کابل لن به روتر وصل هستند، لازم نیست با `cmd`/`arp`، PowerShell یا پنل روتر دنبال IP بگردید. Agent مدرن subnet محلی را روی پورت ۹۱۰۰ اسکن می‌کند و فهرست کاندیدها را به اپلیکیشن می‌دهد:
+در MenuVex Hub رابط شبکهٔ خصوصی و زیرشبکه‌ای را که مجاز به مدیریت آن هستید صریح انتخاب کنید. جستجو محدود به همان رابط/زیرشبکه، حداکثر ۵۱۲ میزبان، درگاه‌های ازپیش‌تعیین‌شده و زمان/نرخ محدود است؛ می‌توانید آن را متوقف کنید. هیچ اسکن خودکاری از طریق وب‌اپ اجرا نمی‌شود:
 
-- وب‌اپ: `printerAgent.discoverNetwork()` را صدا بزنید → `[{ host, port }]` (تا ۴ پرینتر یا بیشتر، هر کدام یک پروفایل).
-- افزودن مستقیم از وب‌اپ: برای هر کاندید، `printerAgent.savePrinter({ id, name, connection: { type: "network", host, port }, paperMm, widthDots, copies, cut, fontFamily: "Noto Sans Arabic", fontSize })` — نیازی به رفتن به تنظیمات Agent نیست.
-- هر کاندید را با «چاپ آزمایشی» تأیید کنید؛ «قابل اتصال» یعنی «چاپ شد» نیست.
-- Agent قدیمی (Legacy) به‌جای اسکن، صف‌های نصب‌شدهٔ ویندوز را نشان می‌دهد.
+- RPC قدیمی `discover.network` و SDK `printerAgent.discoverNetwork()` منسوخ‌اند و با `DISCOVERY_REQUIRES_SELECTION` رد می‌شوند.
+- پس از کشف، ابتدا آزمون پروتکل موجود را خودتان اجرا کنید؛ پاسخ به اتصال لزوماً چاپ یا سازگاری را ثابت نمی‌کند.
+- ثبت، انتخاب رول و چاپ آزمایشی اقدام‌های جداگانه‌اند و نیاز به تأیید شما دارند.
+- نسخهٔ Windows 7 Legacy امکان اسکن خودکار ندارد؛ IP خصوصی را دستی وارد کنید یا صف چاپ نصب‌شدهٔ ویندوز را انتخاب کنید.
 
 ## شرط درایور (ویندوز)
 

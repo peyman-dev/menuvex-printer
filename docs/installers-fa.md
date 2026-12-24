@@ -1,89 +1,46 @@
-# فایل نصبی برای کافه، نه سورس پروژه
+# فایل‌های نصب MenuVex Hub
 
-مشتری نباید Node.js، Rust، npm یا ابزار build نصب کند. آن‌ها فقط روی سیستم توسعه یا runnerهای GitHub نصب می‌شوند. مشتری فایل اجرایی ساخته‌شده را نصب می‌کند؛ آماده‌سازی driver/permission پرینتر یک موضوع جداست.
+این مخزن دو برنامهٔ دسکتاپ مستقل می‌سازد: نسخهٔ مدرن برای Windows 10/11، Linux و macOS، و نسخهٔ چاپ‌محور Legacy برای Windows 7 SP1. کد PWA در این مخزن نیست و هیچ فایل نصب تا زمان build موفق در Actions آمادهٔ دانلود محسوب نمی‌شود.
 
-## خروجی‌ها
+مشتری Node.js، Rust، npm یا ابزار build نصب نمی‌کند؛ این‌ها فقط برای توسعه و runnerهای GitHub هستند. نصب driver یا مجوز دسترسی پرینتر، مرحله‌ای جداگانه است.
 
-پس از موفقیت workflow، چهار دانلود زیر در بخش Artifacts آن اجرا ظاهر می‌شوند:
+## Artifacts
 
-| دانلود                                  | فایل‌های داخل آن                                    |
+| نام Artifact                            | محتوا                                               |
 | --------------------------------------- | --------------------------------------------------- |
-| `MenuVex-Installer-Windows-x64`         | نصب‌کنندهٔ NSIS با پسوند `-setup.exe`               |
-| `MenuVex-Installer-Linux-x64`           | `.deb` و `.AppImage`                                |
-| `MenuVex-Installer-macOS-Apple-Silicon` | `.dmg` برای M1/M2/M3/M4 و سایر مک‌های ARM64 سازگار  |
-| `MenuVex-Installer-macOS-Intel`         | `.dmg` برای مک Intel                                |
-| `MenuVex-Legacy-Windows7`               | نصب‌کنندهٔ ویندوز ۷ SP1 (x86 و x64) از workflow جدا |
+| `MenuVex-Installer-Windows-x64`         | نصب‌کنندهٔ NSIS نسخهٔ مدرن (`-setup.exe`)           |
+| `MenuVex-Installer-Linux-x64`           | بسته‌های `.deb` و `.AppImage`                       |
+| `MenuVex-Installer-macOS-Apple-Silicon` | فایل `.dmg` برای macOS نوع ARM64                    |
+| `MenuVex-Installer-macOS-Intel`         | فایل `.dmg` برای macOS نوع Intel                    |
+| `MenuVex-Hub-Legacy-Windows7`           | نصب‌کننده‌های Windows 7 SP1 (x86 و x64) در workflow جداگانه |
 
-GitHub این خروجی‌ها را در یک ZIP حمل می‌کند؛ **ZIP سورس نیست**. آن را خودتان استخراج کنید و فایل `.exe` / `.dmg` / `.deb` را برای تست بدهید یا روی سایت بگذارید. checksum و manifest هم همراه‌اند. فایل‌های `Build-Lock-*` برای تیم فنی هستند، نه مشتری.
+GitHub אורז כל Artifact כ־ZIP; ה־ZIP אינו קוד מקור. חלץ אותו ובחר את קובץ ההתקנה והארכיטקטורה המתאימים. קובצי checksum ו־manifest נכללים ב־Artifacts. קובצי `Build-Lock-*` מיועדים לבדיקת תלויות ואינם מיועדים ללקוחות. ה־Artifacts נשמרים לזמן מוגבל של 14 יום ואינם מתפרסמים אוטומטית באתר או כ־GitHub Release.
 
-## نصب‌کنندهٔ ویندوز ۷ (نسخهٔ Legacy)
+## הפעלת workflows והורדת קובץ
 
-نسخهٔ مدرن روی ویندوز ۷ اجرا نمی‌شود؛ نصب‌کنندهٔ درست، `MenuVex-Printer-Agent-Legacy-1.0.0-windows7-x86-setup.exe`
-یا `...-x64-setup.exe` است و از workflow جداگانهٔ **MenuVex Legacy (Windows 7) installer** ساخته می‌شود:
+ה־workflows כבר נמצאים תחת `.github/workflows/`:
 
-1. تب **Actions** → workflow **MenuVex Legacy (Windows 7) installer** → **Run workflow** روی همین branch.
-2. پس از موفقیت، پایین همان اجرا در بخش **Artifacts** فایل `MenuVex-Legacy-Windows7.zip` را دانلود کنید.
-3. داخل ZIP: پوشهٔ `x86` و `x64`، هرکدام با `-setup.exe`، `SHA256SUMS.txt`، `manifest.json`،
-   `imports-audit.txt` و مجوزهای نرم‌افزارهای ثالث. معماری را از `Control Panel → System → System type`
-   انتخاب کنید (`winver` معماری را نمی‌گوید).
-4. همین اجرا در صفحهٔ خلاصه، نام و SHA-256 هر فایل را هم نشان می‌دهد؛ بعد از دانلود با
-   `certutil -hashfile <file> SHA256` مقایسه کنید.
+- `Build MenuVex Installers` בונה את הגרסה המודרנית על PR, push ל־`main` או ל־`arena/**`, או בהפעלה ידנית דרך **Actions → Build MenuVex Installers → Run workflow**.
+- `MenuVex Hub Legacy (Windows 7) installer` מופעל ידנית דרך **Actions → MenuVex Hub Legacy (Windows 7) installer → Run workflow**, וגם על PR שמשנה קובצי Legacy רלוונטיים.
 
-این نصب‌کننده امضا نشده و `test-candidate` است: پیش از استفادهٔ واقعی باید روی همان دستگاه ویندوز ۷
-نصب، چاپ آزمایشی و چاپ سفارش واقعی تأیید شود. صفحهٔ تست ویندوز ثابت نمی‌کند درایور کار خام ESC/POS را
-رد می‌کند؛ معیار، چاپ آزمایشی داخل خود برنامه است.
+פתח את ריצת ה־workflow של ה־PR או ה־branch הנוכחי. רק לאחר הצלחה, הורד את ה־Artifact המתאים מחלק **Artifacts** בתחתית דף הריצה. אם workflows או Actions מושבתים בהגדרות המאגר, בעל הרשאות המאגר צריך להפעיל אותם; אין צורך להעתיק template או ליצור workflow נוסף.
 
-## یک‌بار فعال‌سازی توسط مالک مخزن
+## Windows 7 SP1 — Legacy
 
-اتصال GitHub این محیط اجازهٔ ساخت فایل workflow ندارد. نمونهٔ آماده در `docs/ci/checks.yml` است، اما تا وقتی زیر `.github/workflows/` قرار نگیرد اجرا نمی‌شود.
+הגרסה המודרנית אינה נתמכת ב־Windows 7. התקן רק את `MenuVex-Hub-Legacy-1.0.0-windows7-x86-setup.exe` או `...-x64-setup.exe` מתוך ה־Artifact הנפרד. בתוך ה־ZIP יש תיקיות `x86` ו־`x64`, עם `SHA256SUMS.txt`, `manifest.json`, `imports-audit.txt` ורישיונות צד שלישי. את סוג המערכת בודקים ב־`Control Panel → System → System type` (`winver` אינו מציג ארכיטקטורה).
 
-راه مرورگری، بدون نصب ابزار جدید:
+אפשר להשוות SHA-256 אחרי ההורדה, למשל ב־Windows:
 
-1. در GitHub مخزن `peyman-dev/menuvex-printer` را باز کنید.
-2. branch را روی `arena/01a0affb-menuvex-printer` بگذارید؛ نه `main`.
-3. فایل `docs/ci/checks.yml` را باز کنید و محتوای کاملش را کپی کنید.
-4. در صفحهٔ اصلی همان branch، `Add file → Create new file` را بزنید.
-5. نام فایل را `.github/workflows/installers.yml` بگذارید و محتوای کپی‌شده را وارد کنید.
-6. `Commit changes` را روی همین branch انجام دهید.
-7. وارد تب `Actions` شوید. اجرای `Build MenuVex Installers` با همین push شروع می‌شود. اگر Actions در مخزن غیرفعال است، مالک باید آن را در تنظیمات مجاز کند.
-8. پس از موفقیت buildها، در پایین صفحهٔ همان اجرا، بخش `Artifacts` را باز کنید.
-
-یا با حساب GitHub دارای مجوز push و workflow، در checkout محلی همین branch:
-
-```sh
-git pull --ff-only origin arena/01a0affb-menuvex-printer
-mkdir -p .github/workflows
-cp docs/ci/checks.yml .github/workflows/installers.yml
-git add .github/workflows/installers.yml
-git commit -m "Enable native installer builds"
-git push origin arena/01a0affb-menuvex-printer
+```powershell
+certutil -hashfile <file> SHA256
 ```
 
-در صورت خطای مجوز، workflow را با حساب مالک/دارای مجوز در وب GitHub ایجاد کنید یا اتصال GitHub را با مجوز مناسب دوباره تنظیم کنید. هیچ رمز یا token را در چت ارسال نکنید.
+המתקינים אינם חתומים והם `test-candidate` בלבד. לפני שימוש אמיתי נדרשים בדיקת התקנה/הסרה ושדרוג, בדיקה על אותו מחשב Windows 7, והדפסת בדיקה והזמנה על דגם הפרינטר המיועד. זיהוי תור הדפסה או תגובת פרוטוקול אינם הוכחה שהנייר הודפס.
 
-## روند ساخت
+## מגבלות לפני הפצה
 
-GitHub روی runnerهای واقعی Windows، Linux و دو معماری macOS، ابزارهای build را نصب می‌کند، تست‌ها را اجرا می‌کند و Tauri installer می‌سازد. سیستم لینوکس توسعه‌دهنده لازم نیست خودش تبدیل به محیط build مک و ویندوز شود.
-
-اسکریپت `scripts/collect-installers.mjs` فقط فایل‌های خروجی واقعی build را جمع می‌کند. اگر فایل نصب وجود نداشته باشد، خالی باشد یا چند خروجی مبهم وجود داشته باشد، مرحله شکست می‌خورد. سورس پروژه را به‌جای installer منتشر نمی‌کند. SHA-256 از خود فایل محاسبه می‌شود. این بررسی ساختار فایل/هش است، نه تأیید امنیت یا اجراشدن installer.
-
-خروجی‌ها فعلاً `test-candidate` هستند. انتشار خودکار عمومی نداریم؛ ابتدا نصب روی دستگاه تست و چاپ واقعی باید تأیید شود. ساخت‌ها تا قبل از اجرای موفق در GitHub، فایل آماده محسوب نمی‌شوند. فایل‌های artifact چهارده روز نگه داشته می‌شوند؛ برای لینک دائمی سایت، پس از تأیید فایل‌ها را روی فضای ذخیره‌سازی خودتان یا GitHub Release قرار دهید.
-
-## محدودیت‌های مهم برای انتشار کشوری
-
-- Windows: نصب‌کنندهٔ برنامه با driver پرینتر یک چیز نیست. بعضی پرینترهای USB با درایور کارخانه به libusb دسترسی نمی‌دهند؛ انتخاب مدل پشتیبانی‌شده/driver تأییدشده یا transport اسپولر جدا لازم است. نصب WebView2 ممکن است توسط installer و با دسترسی اینترنت انجام شود. Node/Rust لازم نیست.
-- macOS: build بدون Developer ID و notarization ممکن است توسط Gatekeeper مسدود شود. به مشتری نگویید محافظت سیستم را غیرفعال کند؛ امضا و notarization باید پیش از انتشار عمومی انجام شود.
-- Linux: بستهٔ deb وابستگی‌های زمان اجرا را از مدیر بسته می‌گیرد؛ USB ممکن است به تنظیم اولیهٔ udev توسط مسئول نصب نیاز داشته باشد.
-- فایل نصبی به‌تنهایی integration سایت را ایجاد نمی‌کند. چاپ آزمایشی داخل Agent مستقل است؛ چاپ خودکار سفارش MenuVex نیاز به integration SDK و pairing سایت دارد.
-- نسخهٔ عمومی نیازمند امضای Windows، notarization مک، آزمون نصب/حذف/آپگرید و ماتریس واقعی مدل‌های پرینتر است. موفقیت build یا ۱۸ تست هسته به معنی تأیید همهٔ این موارد نیست.
-
-## نسخهٔ Legacy برای Windows 7 SP1
-
-کد Legacy جدا از Tauri در `legacy-windows/` اضافه شده است. مرحلهٔ بسته‌بندی ویندوز در Actions موجود، ساخت و تست x86/x64 را هم اجرا می‌کند. پس از موفقیت، داخل دانلود `MenuVex-Installer-Windows-x64` این دو پوشه وجود خواهند داشت:
-
-- `Legacy-Windows7/x86` برای Windows 7 SP1 نسخهٔ ۳۲بیتی
-- `Legacy-Windows7/x64` برای Windows 7 SP1 نسخهٔ ۶۴بیتی
-
-فایل setup ریشهٔ ZIP همچنان نسخهٔ جدید است و نباید روی ویندوز ۷ نصب شود. فایل Legacy را از پوشهٔ درست استخراج کنید. این فایل‌ها تا زمان build موفق وجود ندارند و تا تست روی Windows 7 واقعی تأییدشده نیستند.
-
-Legacy از صف پرینترهای نصب‌شدهٔ ویندوز استفاده می‌کند و نیاز به WebView2 ندارد. SDK سایت باید نوع `connection.type = spooler` را پشتیبانی کند؛ SDK همین مخزن به‌روزرسانی شده ولی کپی آن در پروژهٔ Next.js باید جداگانه به‌روزرسانی شود. راهنمای کامل نصب، محدودیت‌ها و تست‌ها در `legacy-windows/README.md` است.
+- Windows: קובץ ההתקנה אינו כולל driver ייעודי לכל מדפסת; Windows 7 Legacy משתמש בתורי RAW spooler או בכתובת LAN פרטית שהוזנה ידנית, ללא סריקת subnet אוטומטית.
+- macOS: build ללא Developer ID ו־notarization עלול להיחסם ב־Gatekeeper. אין לבקש מהמשתמשים לבטל הגנות מערכת.
+- Linux: חבילת deb מתקינה תלות מערכת; USB עשוי לדרוש הגדרת udev על ידי מנהל מערכת.
+- הקוד וה־SDK במאגר עצמאיים; ה־PWA, pairing באתר, אירועי הזמנה ונתיב הורדה אינם חלק מהמאגר ואינם נוצרים על ידי קובץ ההתקנה.
+- Artifact מוצלח, checksum, build או בדיקת תוכנה אינם תעודת תאימות לחומרה. נדרשים חתימת Windows, חתימה ו־notarization ל־macOS, ומטריצת בדיקות התקנה/driver/הדפסה לפני הפצה ציבורית.

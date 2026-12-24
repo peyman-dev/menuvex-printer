@@ -144,6 +144,11 @@ pub fn plan(doc: &Document, font_size: u16, width_dots: u16) -> Vec<Item> {
     match doc {
         Document::Invoice { data } => invoice(data, font_size, width_dots),
         Document::Receipt { lines } => receipt(lines, font_size),
+        // A page document is the PWA's own finished design: `print/mod.rs` prints its image and
+        // never runs it through this text layout.
+        Document::Page { .. } => Vec::new(),
+        // Raw ESC/POS is already the finished byte stream; it is never re-planned as text.
+        Document::Escpos { .. } => Vec::new(),
     }
 }
 

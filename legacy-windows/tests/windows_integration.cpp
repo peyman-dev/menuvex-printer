@@ -5,6 +5,17 @@
 using namespace mv;
 int main() {
     try {
+        // The Windows 7 build must never infer a subnet or trigger an automatic scan.
+        try {
+            (void)discover_network();
+            std::cerr << "Legacy network discovery unexpectedly scanned without a selection\n";
+            return 5;
+        } catch (const Error &error) {
+            if (error.code != "DISCOVERY_REQUIRES_SELECTION") {
+                std::cerr << "Unexpected Legacy discovery error: " << error.code << "\n";
+                return 5;
+            }
+        }
         wchar_t temp[MAX_PATH], file[MAX_PATH];
         if (!GetTempPathW(MAX_PATH, temp) || !GetTempFileNameW(temp, L"mvx", 0, file))
             return 1;

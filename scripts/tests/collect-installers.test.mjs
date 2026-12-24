@@ -25,7 +25,7 @@ test('stages installer-only output with deterministic name and checksum', async 
   await add(root, windows, 'nsis', 'original-setup.exe');
   await add(root, windows, 'nsis', 'not-an-installer.txt');
   const output = await collectInstallers(root, windows);
-  const name = 'MenuVex-Printer-Agent-1.0.0-windows-x64-setup.exe';
+  const name = 'MenuVex-Hub-1.0.0-windows-x64-setup.exe';
   assert.deepEqual((await readdir(output)).sort(), [name, 'READ-ME-FIRST.txt', 'SHA256SUMS.txt', 'manifest.json'].sort());
   const manifest = JSON.parse(await readFile(path.join(output, 'manifest.json')));
   assert.equal(manifest.channel, 'test-candidate');

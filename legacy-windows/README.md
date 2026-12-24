@@ -1,6 +1,28 @@
-# MenuVex Printer Agent Legacy — Windows 7 SP1 candidate
+# MenuVex Hub Legacy — Windows 7 SP1 candidate
 
-A separate C++17 / Win32 implementation for older cashier computers. It does not replace the modern Rust/Tauri agent. No Electron, WebView2, Node.js, Rust toolchain or browser extension is required on the cashier's computer. The application uses static MSVC runtime linkage; the installer is per-user NSIS.
+A separate C++17 / Win32 print-only implementation for older cashier computers. It does not replace MenuVex Hub's modern Rust/Tauri device center and does not implement its multi-transport discovery. No Electron, WebView2, Node.js, Rust toolchain or browser extension is required on the cashier's computer. The application uses static MSVC runtime linkage; the installer is per-user NSIS.
+
+**Page printing (the screen itself):** a `page` document is the finished page from the website
+(`png` rendered at the printer's exact dot width plus an optional `html` copy). It is decoded with
+the Windows Imaging Component and printed without any local invoice template, rescaling or
+re-wrapping, so the paper matches the page the cashier sees; only blank edge rows are trimmed and
+32 blank rows plus the configured cut are added. If the image cannot be decoded, the same page is
+laid out by the installed HTML engine (MSIE, no WebView2) at the same dot width — never re-designed.
+Scripts, frames and remote resources are refused. `agent.status` advertises `capabilities:
+["page", "escpos"]`. The semantic `invoice`/`receipt` documents still exist for older websites.
+
+**Raw printing (the website's own bytes, USB = LAN):** an `escpos` document is the byte stream the
+site already sends to a LAN printer (`commands` plus base64 `data`). It is written to the Windows
+queue **verbatim** — no initialize, feed or cut is added and nothing is re-rendered — so the USB
+printer prints exactly what the LAN printer prints instead of a receipt this agent laid out. The
+decoded stream is capped at 1 MiB and must start with a recognized ESC/POS command
+(`RAW_ESC_POS_INVALID` / `RAW_PAYLOAD_TOO_LARGE` otherwise, with nothing sent to the printer). An
+older site that sends only `invoice` gets the agent's invoice design; that difference is visible in
+the queue window, which now shows `documentType` for every job. For configured Windows queue
+profiles, `printers.list`, `printer.get` and `printer.save` responses also include the derived
+`rawPassthrough: true` flag. This lets the existing MenuVex website select its own ESC/POS bytes for
+USB/Spooler jobs rather than falling back to `receipt`; the flag is response-only and is not saved
+in the local printer profile. Direct LAN profiles report `false` to preserve their existing route.
 
 **Status: source implementation / supervised test candidate. A successful Windows Server 2022 CI build is not a Windows 7 compatibility certificate.** Actual Windows 7 SP1 x86/x64, the specific cashier printer/driver, Persian output and old-browser integration must pass acceptance before nationwide rollout. The installer is not signed. Never download replacement KERNEL32 DLLs or disable OS security.
 
@@ -9,8 +31,15 @@ A separate C++17 / Win32 implementation for older cashier computers. It does not
 - Native Win32 window, system tray, close-to-hide, explicit Quit, single-instance mutex and optional default-on HKCU login startup.
 - Windows installed-printer discovery (local and connected Windows queues), named persistent profiles, invoice/kitchen/bar routes, independent test print and queue/cancel UI. The queues are also exposed over the protocol as `printers.installed`, and `queue.clear` empties the queue (cancels queued jobs, deletes finished history, never touches a `printing` job) — both identical to the modern agent.
 - Windows RAW spooler transport using OpenPrinter/StartDocPrinter/WritePrinter. Printer drivers must pass ESC/POS unchanged; do not use XPS/host-based-only drivers. No WinUSB driver replacement is performed.
-- Direct LAN TCP/9100 transport (Winsock2) to a private RFC1918 IPv4 with a configurable port and deadlines, mirroring the modern Agent's rules (no DNS, public, loopback or link-local). A per-printer connection-type selector chooses a Windows queue or a LAN IP, plus a "check connection" probe.
+- Direct LAN TCP/9100 transport (Winsock2) to a manually entered private RFC1918 IPv4 with a configurable port and deadlines (no DNS, public, loopback or link-local). A per-printer connection-type selector chooses a Windows queue or a LAN IP, plus a connection probe. Automatic network scanning is disabled in this Legacy build.
 - SQLite WAL + FULL sync, immutable profile snapshots, unique logical IDs, 256-active-job cap, FIFO per printer, crash recovery, safe pre-submission retries, no automatic replay after uncertain submission.
+- `page` document (PNG rendered by the website at `widthDots`, optional HTML fallback) printed
+  as received: WIC decode → 1-bit dots → bounded GS v 0 stripes → feed + optional cut. No local
+  template, no rescaling; a width mismatch fails with `PAGE_SIZE_MISMATCH`.
+- `escpos` document (the website's own ESC/POS bytes) transported verbatim, so a site that already
+  prints over LAN/9100 keeps the identical receipt on a USB/Windows queue. Nothing is added to the
+  byte stream; the queue row shows `documentType` so a mixed `invoice`/`page`/`escpos` setup is
+  diagnosable on the cashier PC.
 - Semantic invoice/receipt → bundled Noto Sans Arabic + Uniscribe shaping/BiDi + GDI raster → bounded GS v 0 ESC/POS stripes. Paper mm, actual dots, copies, font size and cutter configurable locally. The printed design follows the modern Agent: a 2% side margin, Persian lines on the right margin and number-only lines on the left margin (a line's direction is decided by its first strong character), solid **pixel** separator rules instead of a dashed font line, and thousands-separated amounts (`240000` → `240,000`, presentation only — no conversion). Invoice items keep the stacked `name` then `quantity × unit price = line amount` form, so the cashier can still check the arithmetic on paper. The optional app-template invoice fields (`title`, `address`, `phone`, `date`, `status`, `orderType`, `table`, `note`, `currency`, `subtotal`) are accepted with the same limits as the modern agent and printed as plain labelled lines when present; nothing is invented locally. See [the design section](../docs/escpos.md#printed-design); the modern Agent is the reference implementation and the preview tool mirrors it.
 - Loopback-only WebSocket v1, exact Origin/Host/path checks, mutual HMAC-SHA256 handshake using BCrypt, 256-bit Credential Manager key, local reveal/rotation, size/rate/authentication limits and events/resync. No browser-origin configuration mutation.
 - Isolated spooler child process with a 60s parent deadline. A blocked driver cannot block the WebSocket thread. The child writes a tiny progress file (`payload-*.status`: `stage`, `win32`) next to its private payload, so the parent classifies the result honestly instead of calling everything ambiguous:
@@ -47,11 +76,33 @@ powershell -NoProfile -File scripts/build-legacy.ps1
 Outputs, only after tests/import audit/NSIS succeed:
 
 ```text
-dist/legacy-installers/x86/MenuVex-Printer-Agent-Legacy-1.0.0-windows7-x86-setup.exe
-dist/legacy-installers/x64/MenuVex-Printer-Agent-Legacy-1.0.0-windows7-x64-setup.exe
+dist/legacy-installers/x86/MenuVex-Hub-Legacy-1.0.0-windows7-x86-setup.exe
+dist/legacy-installers/x64/MenuVex-Hub-Legacy-1.0.0-windows7-x64-setup.exe
 ```
 
-The installers come from the dedicated `MenuVex Legacy (Windows 7) installer` workflow (`.github/workflows/legacy-win7-installer.yml`), which runs this script on a Windows runner: start it from **Actions → Run workflow** or open a pull request that touches `legacy-windows/**`, then download the `MenuVex-Legacy-Windows7` artifact (14-day retention). The modern `MenuVex-Installer-Windows-x64` artifact contains **only** the Windows 10/11 agent: never give a Windows 7 cashier its root setup.exe. Each legacy folder includes a checksum, manifest, import audit and redistribution licenses; the run page also lists every file with its SHA-256.
+The installers come from the dedicated `MenuVex Hub Legacy (Windows 7) installer` workflow (`.github/workflows/legacy-win7-installer.yml`), which runs this script on a Windows runner: start it from **Actions → Run workflow** or open a pull request that touches `legacy-windows/**`, then download the `MenuVex-Hub-Legacy-Windows7` artifact (14-day retention). The modern `MenuVex-Installer-Windows-x64` artifact contains **only** the Windows 10/11 agent: never give a Windows 7 cashier its root setup.exe. Each legacy folder includes a checksum, manifest, import audit and redistribution licenses; the run page also lists every file with its SHA-256.
+
+### Building on Linux/macOS (no Visual Studio)
+
+`scripts/build-legacy-cross.ps1` compiles both architectures with the pinned Zig/LLVM-MinGW
+toolchain, writes the same `dist/legacy-installers/<arch>/` layout (binary, SHA-256, import audit,
+manifest) and refuses a binary whose imports match the release deny-list:
+
+```sh
+pwsh scripts/build-legacy-cross.ps1              # x86 + x64 binaries
+pwsh scripts/build-legacy-cross.ps1 -Installer   # also the NSIS setup.exe when makensis exists
+```
+
+The script pins tool and dependency versions itself: Zig 0.14.1 from the `ziglang` wheel, the same
+immutable dependency revisions as CMakeLists.txt, retried downloads, an embedded icon/font/manifest
+through `zig rc`, and an import audit that matches the deny-list against the imported **symbols**
+(matching it against DLL file names could never fire). Zig names the ia32 target `x86-windows-gnu`;
+`i686-...` is rejected.
+
+This is a developer/test path, not the release path: it statically links the LLVM-MinGW runtime,
+which imports the `api-ms-win-crt-*` Universal CRT DLLs (present on Windows 7 SP1 only with the
+Universal CRT update, KB2999226). The MSVC candidates from the workflow are the ones distributed to
+cashiers. Neither candidate is signed.
 
 ## Compatibility guards (necessary, not sufficient)
 
@@ -59,7 +110,7 @@ The installers come from the dedicated `MenuVex Legacy (Windows 7) installer` wo
 
 ## Tests
 
-- Portable core tests: schema/unknown/duplicate fields, limits, semantic invoice, raster bytes, persisted queue/dedup, concurrency, retry/backoff, cancellation and crash recovery. No production fake transport.
+- Portable core tests: schema/unknown/duplicate fields, limits, semantic invoice, `page`/`escpos` contracts (byte-for-byte passthrough, base64, size cap, command signature, markup refusal), raster bytes, persisted queue/dedup + reported `documentType`, concurrency, retry/backoff, cancellation and crash recovery. No production fake transport. They build with any C++17 compiler against the pinned sqlite3.c and nlohmann/json headers: `g++ -std=c++17 -Ilegacy-windows/src -I<json>/single_include -I<sqlite3> legacy-windows/tests/core_tests.cpp legacy-windows/src/core.cpp sqlite3.o`.
 - Windows integration executable: actual new SDK + WebSocket + BCrypt mutual HMAC + SQLite + Uniscribe/GDI renderer; test-only handoff counts physical transport attempts (no actual printer). Test key constructor is gated by `MENUVEX_TESTING`; no environment-key override in the shipped executable.
 - Build script runs CTest for x86 and x64 and audits the shipped executable, then packages it. Physical driver calls remain a manual acceptance requirement.
 

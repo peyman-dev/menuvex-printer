@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
 import { createReadStream } from 'node:fs';
-import { copyFile, cp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -62,7 +61,7 @@ export async function collectInstallers(root, target) {
     if ((await stat(file)).size === 0) throw new Error(`Empty installer: ${file}`);
     inputs.push({
       file,
-      name: `MenuVex-Printer-Agent-${version}-${profile.platform}-${profile.architecture}${bundle.suffix}`,
+      name: `MenuVex-Hub-${version}-${profile.platform}-${profile.architecture}${bundle.suffix}`,
     });
   }
   const destination = path.join(root, 'dist', 'installers', target);
@@ -99,10 +98,10 @@ export async function collectInstallers(root, target) {
   );
   await writeFile(
     path.join(destination, 'READ-ME-FIRST.txt'),
-    'MenuVex Printer Agent — TEST CANDIDATE\n\n' +
+    'MenuVex Hub — TEST CANDIDATE\n\n' +
       'These are compiled installers, not source code. No Node.js, Rust or npm is required on the customer machine.\n' +
       'Windows: run the setup.exe. macOS: open the DMG and move the app to Applications. Ubuntu/Debian: install the .deb through the system package manager.\n' +
-      'Open Agent, configure your printer, and inspect a physical test print before use. USB driver/permission setup may still be required.\n' +
+      'Open MenuVex Hub, configure your printer, and inspect a physical test print before use. USB driver/permission setup may still be required.\n' +
       'This build is for supervised testing. CI does not sign/notarize or certify hardware compatibility. Do not disable OS security protections.\n' +
       'The MenuVex website must be integrated and paired separately for automatic order printing.\n',
   );
@@ -112,29 +111,7 @@ export async function collectInstallers(root, target) {
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const root = fileURLToPath(new URL('../', import.meta.url));
-    // The existing Windows installer job also builds the independent Win7 target.
-    // This is CI-only: never install build tools when operators download/run Agent.
-    const legacy =
-      process.platform === 'win32' &&
-      process.argv[2] === 'x86_64-pc-windows-msvc' &&
-      process.env.GITHUB_ACTIONS === 'true';
-    if (legacy) {
-      execFileSync(
-        'powershell.exe',
-        ['-NoProfile', '-File', path.join(root, 'scripts/build-legacy.ps1'), '-InstallBuildTools'],
-        { cwd: root, stdio: 'inherit' },
-      );
-    }
     const output = await collectInstallers(root, process.argv[2]);
-    if (legacy) {
-      await cp(path.join(root, 'dist/legacy-installers'), path.join(output, 'Legacy-Windows7'), {
-        recursive: true,
-      });
-      await writeFile(
-        path.join(output, 'LEGACY-WINDOWS7.txt'),
-        'Windows 7 SP1 candidates are in Legacy-Windows7/x86 and Legacy-Windows7/x64. Select the correct architecture. These do not require WebView2, Rust or Node.js. Real Windows 7/hardware acceptance and signing are still required. Update the website SDK for connection.type=spooler before pairing. Do not run modern and Legacy agents on the same port.\n',
-      );
-    }
     console.log(output);
   } catch (error) {
     console.error(error.message);
