@@ -391,8 +391,8 @@ pub fn discover_serial_ports() -> Result<Vec<DeviceCandidate>> {
                 candidate.hardware_id = Some(format!("{:04x}:{:04x}", info.vid, info.pid));
                 candidate.notes = info.serial_number.map(|s| format!("شناسهٔ سریال USB: {s}"));
             }
-            serialport::SerialPortType::PciPort(info) => candidate.notes = Some(format!("رابط PCI: {}", info.name)),
-            serialport::SerialPortType::BluetoothPort(info) => candidate.notes = Some(format!("درگاه سریال بلوتوث: {}", info.address)),
+            serialport::SerialPortType::PciPort => candidate.notes = Some("درگاه PCI سریال شناسایی شد.".into()),
+            serialport::SerialPortType::BluetoothPort => candidate.notes = Some("درگاه سریال Bluetooth شناسایی شد.".into()),
             serialport::SerialPortType::Unknown => {}
         }
         results.push(candidate);
@@ -923,7 +923,7 @@ pub async fn discover_bluetooth(cancel: Arc<AtomicBool>, on_candidate: Candidate
                 if !seen.insert(address.clone()) { continue; }
                 let properties = peripheral.properties().await.ok().flatten();
                 let name = properties.as_ref().and_then(|p| p.local_name.clone()).unwrap_or_else(|| "دستگاه Bluetooth LE".into());
-                let services = properties.as_ref().map(|p| p.services.iter().map(ToString::to_string).collect()).unwrap_or_default();
+                let services: Vec<String> = properties.as_ref().map(|p| p.services.iter().map(ToString::to_string).collect()).unwrap_or_default();
                 let mut candidate = base_candidate(format!("ble:{address}"), name, "bluetooth-le", "unknown", "ble-advertisement");
                 candidate.mac_address = Some(address.clone());
                 candidate.detected_service = services.first().cloned().or_else(|| Some("Bluetooth LE advertisement".into()));
