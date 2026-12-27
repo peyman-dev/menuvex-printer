@@ -65,6 +65,7 @@ jobs:
           set +e
           cargo test --manifest-path src-tauri/Cargo.toml --no-default-features 2>&1 | tee /tmp/cargo-test.log
           status=${PIPESTATUS[0]}
+          sed -i 's/\x1b\[[0-9;]*m//g' /tmp/cargo-test.log
           if [ "$status" -ne 0 ]; then
             echo "::error::cargo test failed (exit $status); key lines follow as annotations"
             grep -E "error(\[|:)|FAILED|failures:|panicked|assertion|test result:|^ +--> " /tmp/cargo-test.log | head -45 | while IFS= read -r line; do
