@@ -5,8 +5,13 @@ on:
     tags: ['v*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Attach installers to this existing release tag (empty = skip)'
+        required: false
+        type: string
 permissions:
-  contents: read
+  contents: write
 jobs:
   frontend:
     runs-on: ubuntu-22.04
@@ -90,6 +95,23 @@ jobs:
           exit $status
       - name: Prepare installer-only downloads and SHA256 checksums
         run: node scripts/collect-installers.mjs ${{ matrix.target }}
+      - name: Attach installers to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG_INPUT: ${{ inputs.release_tag }}
+        run: |
+          if [ -n "$RELEASE_TAG_INPUT" ]; then
+            TAG="$RELEASE_TAG_INPUT"
+          else
+            TAG="${{ github.ref_name }}"
+          fi
+          REPO="${{ github.repository }}"
+          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$REPO" --target "${{ github.sha }}" --title "$TAG" --generate-notes
+          fi
+          find "dist/installers/${{ matrix.target }}" -type f -exec gh release upload --clobber --repo "$REPO" "$TAG" {} +
       - uses: actions/upload-artifact@v4
         with:
           name: MenuVex-Installer-${{ matrix.label }}
