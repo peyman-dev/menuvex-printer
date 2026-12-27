@@ -1,4 +1,4 @@
-# MenuVex Printer Agent · 1.0.0
+# MenuVex Printer Agent · 2.0.0
 
 Standalone Tauri 2 / Rust / React agent for OS-spooler and LAN ESC/POS printing with a typed MenuVex PWA SDK; direct USB is an opt-in feature. **No Electron, browser WebUSB access, public hardware listener, or simulated production printers.**
 

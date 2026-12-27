@@ -164,7 +164,7 @@ export default function App() {
             <br />
             بدون واسطهٔ ابری اجباری
           </p>
-          <span className="mono">v1.0.0</span>
+          <span className="mono">v2.0.0</span>
         </div>
       </aside>
       <main>
