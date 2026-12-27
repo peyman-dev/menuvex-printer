@@ -37,6 +37,34 @@ export interface RawPrinterInfo {
   isGenericTextOnly: boolean;
   availableUsbPorts: string[];
 }
+export interface DiscoveredBluetooth {
+  address: string;
+  name: string | null;
+  manufacturer: string | null;
+  /** `bluetoothClassic` (SPP serial port) or `bluetoothLe` (GATT). */
+  kind: string;
+  devicePath: string | null;
+  peripheralId: string | null;
+  rssi: number | null;
+  serviceUuids: string[];
+  /** Name heuristic only — never proof that the device is a printer. */
+  likelyPrinter: boolean;
+}
+export interface BluetoothSupport {
+  classicSupported: boolean;
+  classicDetail: string;
+  bleSupported: boolean;
+  bleDetail: string;
+  os: string;
+}
+export interface DiagnosticIssue {
+  code: string;
+  severity: string;
+  printerId?: string | null;
+  title: string;
+  detail: string;
+  action: string;
+}
 export interface RawTargetCreated {
   queueName: string;
   driverName: string;
@@ -70,6 +98,10 @@ export const api = {
   test: (printerId: string) =>
     rpc<PrintJob>('printer.test', { printerId, jobId: `test:${crypto.randomUUID()}` }),
   cancel: (jobId: string) => rpc<PrintJob>('queue.cancel', { jobId }),
+  retryJob: (jobId: string) => call<PrintJob>('retry_job', { jobId }),
+  discoverBluetooth: () => call<DiscoveredBluetooth[]>('discover_bluetooth'),
+  bluetoothStatus: () => call<BluetoothSupport>('bluetooth_status'),
+  diagnostics: () => call<DiagnosticIssue[]>('diagnostics'),
   probe: (printerId: string) => call<string>('test_connection', { printerId }),
   rawPlatform: () => call<string>('raw_printer_platform'),
   rawPrinterInfo: (queueName: string) => call<RawPrinterInfo>('raw_printer_info', { queueName }),

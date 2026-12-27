@@ -73,7 +73,13 @@ export const documentSchema = z.discriminatedUnion('type', [
  * trip it. A website that only implements `network` and `usb` therefore still validates every
  * `printers.list` payload; use `spoolerQueueName()` before reading `type`.
  */
-export const CONNECTION_TYPES = ['spooler', 'network', 'usb'] as const;
+export const CONNECTION_TYPES = [
+  'spooler',
+  'network',
+  'usb',
+  'bluetoothClassic',
+  'bluetoothLe',
+] as const;
 export type ConnectionType = (typeof CONNECTION_TYPES)[number];
 /** Name the value that was rejected. Zod's default `invalid_union` message ("Invalid input" /
  * "Invalid discriminator value") hides it, which is how an unsupported type reached production
@@ -97,6 +103,20 @@ export const connectionSchema = z.discriminatedUnion(
       port: z.number().int().min(1).max(65535),
     }),
     z.strictObject({
+      type: z.literal('bluetoothClassic'),
+      address: z.string().min(1).max(128),
+      name: z.string().max(128).optional(),
+      devicePath: z.string().min(1).max(256),
+    }),
+    z.strictObject({
+      type: z.literal('bluetoothLe'),
+      peripheralId: z.string().min(1).max(512),
+      address: z.string().min(1).max(128).optional(),
+      name: z.string().max(128).optional(),
+      serviceUuid: z.string().min(1).max(64).optional(),
+      characteristicUuid: z.string().min(1).max(64).optional(),
+    }),
+    z.strictObject({
       type: z.literal('usb'),
       vendorId: z.number().int(),
       productId: z.number().int(),
@@ -115,9 +135,35 @@ export const connectionSchema = z.discriminatedUnion(
 );
 export type Connection = z.infer<typeof connectionSchema>;
 export const usbFallbackTargetSchema = connectionSchema.refine(
-  (connection) => connection.type !== 'usb',
+  (connection) => connection.type === 'spooler' || connection.type === 'network',
   'USB fallback must be a spooler queue or network printer',
 );
+
+/** Richer connection state published additively by newer agents (`connectionState`). */
+export const connectionStateSchema = z.enum([
+  'connected',
+  'disconnected',
+  'connecting',
+  'pairingRequired',
+  'permissionRequired',
+  'unavailable',
+  'error',
+  'reconnecting',
+]);
+export type PrinterConnectionState = z.infer<typeof connectionStateSchema>;
+
+/** Unified device view (`device` in printers.list) from newer agents. */
+export const deviceInfoSchema = z.object({
+  id,
+  name: z.string(),
+  manufacturer: z.string().nullable(),
+  model: z.string().nullable(),
+  connectionType: z.string(),
+  platformId: z.string(),
+  hardwareId: z.string(),
+  connectionState: connectionStateSchema,
+  supportedProtocols: z.array(z.string()),
+});
 
 export const printerStatusSchema = z.enum(['online', 'offline', 'unknown', 'busy', 'error']);
 export const printerSchema = z.object({
@@ -136,6 +182,9 @@ export const printerSchema = z.object({
   /** Local-only failover for USB profiles; a remote printer.save cannot change the stored value. */
   usbFallbackTarget: usbFallbackTargetSchema.nullable().optional(),
   status: printerStatusSchema,
+  /** Additive fields from Universal Platform agents; absent on older agents. */
+  connectionState: connectionStateSchema.optional(),
+  device: deviceInfoSchema.optional(),
 });
 export const errorSchema = z.object({
   code: z.string(),

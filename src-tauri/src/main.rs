@@ -69,6 +69,54 @@ async fn discover_usb() -> Result<Vec<printers::discovery::DiscoveredUsb>> {
         }
     }
 }
+/// Desktop-only Bluetooth discovery (Classic SPP serial ports + BLE scan). Deliberately
+/// *not* a WebSocket command: a paired website must not be able to scan the operator's
+/// radios. Bounded like USB discovery so the window can never spin forever.
+#[tauri::command]
+async fn discover_bluetooth() -> Result<Vec<menuvex_agent::bluetooth::DiscoveredBluetooth>> {
+    let found = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        tauri::async_runtime::spawn_blocking(menuvex_agent::bluetooth::discover),
+    )
+    .await;
+    match found {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => Err(error),
+        Err(_) => Err(AgentError::new(
+            "BLUETOOTH_DISCOVERY_TIMEOUT",
+            "Bluetooth discovery timed out; check that Bluetooth is on and retry",
+        )),
+    }
+}
+#[tauri::command]
+fn bluetooth_status() -> menuvex_agent::bluetooth::platform::BluetoothSupport {
+    menuvex_agent::bluetooth::platform::support()
+}
+/// Snapshot diagnostics for the Diagnostics page: live statuses + persisted job history,
+/// classified by the shared Diagnostics Engine. Desktop-only (reads local state directly).
+#[tauri::command]
+fn diagnostics(
+    state: tauri::State<'_, Arc<State>>,
+) -> Result<Vec<menuvex_agent::diagnostics::DiagnosticIssue>> {
+    let config = state.config()?;
+    let statuses = lock(&state.statuses, "statuses").clone();
+    let jobs = lock(&state.store, "store").queue()?;
+    Ok(menuvex_agent::diagnostics::collect(
+        &config.printers,
+        &statuses,
+        &jobs,
+        cfg!(feature = "bluetooth"),
+    ))
+}
+/// Retry a failed (but not uncertain) job; dispatch wakes the queue worker.
+#[tauri::command]
+fn retry_job(
+    state: tauri::State<'_, Arc<State>>,
+    job_id: String,
+) -> Result<serde_json::Value> {
+    let s = state.inner().clone();
+    s.dispatch(protocol::Command::QueueRetry { job_id })
+}
 #[tauri::command]
 fn get_config(state: tauri::State<'_, Arc<State>>) -> Result<Config> {
     state.config()
@@ -281,7 +329,11 @@ fn main() {
                 raw_printer_platform,
                 raw_printer_info,
                 create_generic_raw_target,
-                test_raw_print
+                test_raw_print,
+                discover_bluetooth,
+                bluetooth_status,
+                diagnostics,
+                retry_job
             ]
         )
         .setup(|app| {

@@ -116,6 +116,13 @@ Direct-USB compatibility is **not universal** and direct access is omitted from 
 
 Browser loopback access can be blocked by CSP, browser local-network permissions, enterprise policy or mixed-content handling. “Unreachable” does not prove “not installed.” Test the actual HTTPS PWA on supported browsers; do not instruct cashiers to disable browser security. See [security](docs/security.md).
 
+## Universal Platform (Bluetooth, unified devices, diagnostics)
+
+The modern app adds a unified device model with dedup, Bluetooth Classic (SPP serial) and
+Bluetooth LE (btleplug/GATT) behind `--features bluetooth`, a 7-page redesigned UI and a
+Diagnostics center. Platform matrix, limitations and module map:
+[`docs/universal-platform.md`](docs/universal-platform.md).
+
 ## Documentation
 
 [Architecture](docs/architecture.md) · [Protocol](docs/protocol.md) · [Printer failure isolation](docs/printer-failure-isolation.md) · [USB failover policy](docs/usb-failover.md) · [Printers](docs/printers.md) · [چاپ USB روی همهٔ نسخه‌ها](docs/usb-printing-fa.md) · [ESC/POS](docs/escpos.md) · [Security](docs/security.md) · [Troubleshooting](docs/troubleshooting.md) · [عیب‌یابی «Local Agent نمی‌تواند وصل شود»](docs/troubleshooting-local-agent-fa.md) · [Hardware tests](docs/hardware-testing.md) · [Release](docs/release.md).

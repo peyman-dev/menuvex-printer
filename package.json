@@ -10,6 +10,7 @@
     "tauri": "tauri",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features",
     "test:rust:libusb": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features libusb",
+    "test:rust:bluetooth": "cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features bluetooth",
     "preview:receipt": "node tools/receipt-preview/run.mjs --out dist/receipt-preview",
     "format": "prettier --write src sdk docs README.md *.json vite.config.ts"
   },

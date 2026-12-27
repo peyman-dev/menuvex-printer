@@ -62,7 +62,7 @@ jobs:
       - name: Rust unit tests and real SDK integration with test transport
         run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
       - name: Native build candidate (not a signed production release)
-        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --features bluetooth
       - name: Prepare installer-only downloads and SHA256 checksums
         run: node scripts/collect-installers.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
