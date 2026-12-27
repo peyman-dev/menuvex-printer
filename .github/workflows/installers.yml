@@ -2,7 +2,9 @@ name: Build MenuVex Installers
 on:
   push:
     branches: ['arena/01a0affb-menuvex-printer']
-    tags: ['v*']
+    tags:
+      - 'v*'
+      - 'release-build-*'
   pull_request:
   workflow_dispatch:
     inputs:
@@ -96,7 +98,7 @@ jobs:
       - name: Prepare installer-only downloads and SHA256 checksums
         run: node scripts/collect-installers.mjs ${{ matrix.target }}
       - name: Attach installers to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/release-build-') || inputs.release_tag != ''
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -105,7 +107,12 @@ jobs:
           if [ -n "$RELEASE_TAG_INPUT" ]; then
             TAG="$RELEASE_TAG_INPUT"
           else
-            TAG="${{ github.ref_name }}"
+            REF_NAME="${{ github.ref_name }}"
+            if [[ "$REF_NAME" == release-build-* ]]; then
+              TAG="${REF_NAME#release-build-}"
+            else
+              TAG="$REF_NAME"
+            fi
           fi
           REPO="${{ github.repository }}"
           if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
