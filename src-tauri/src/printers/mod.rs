@@ -1057,8 +1057,8 @@ mod usb_transport_tests {
             &profile,
             b"receipt",
             3,
-            |_, _| Ok(usb.clone()),
-            |profile, route, bytes, prior_copies| {
+            |_: &Printer, _: &[u8]| Ok(usb.clone()),
+            |profile: &Printer, route: &Connection, _bytes: &[u8], prior_copies: u8| -> Result<()> {
                 assert_eq!(route, &usb);
                 later_attempts += 1;
                 HardwareTransport::send_usb_failure_with(

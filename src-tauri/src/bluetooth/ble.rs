@@ -17,8 +17,8 @@ mod imp {
 
     use btleplug::{
         api::{
-            Central as _, CharPropFlags, Characteristic, Peripheral as _, ScanFilter, Service,
-            WriteType,
+            Central as _, CharPropFlags, Characteristic, Manager as _, Peripheral as _,
+            ScanFilter, Service, WriteType,
         },
         platform::{Adapter, Manager, Peripheral},
     };
@@ -250,7 +250,7 @@ where
 
 #[cfg(feature = "bluetooth")]
 pub fn discover() -> Result<Vec<super::DiscoveredBluetooth>> {
-    run_blocking(imp::discover_async())
+    run_blocking(imp::discover_async()).flatten()
 }
 
 #[cfg(not(feature = "bluetooth"))]
@@ -335,7 +335,7 @@ pub fn send(
                 &bytes,
             )
             .await
-        })
+        }).flatten()
     }
     #[cfg(not(feature = "bluetooth"))]
     {
