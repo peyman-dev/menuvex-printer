@@ -81,7 +81,10 @@ async fn discover_bluetooth() -> Result<Vec<menuvex_agent::bluetooth::Discovered
     .await;
     match found {
         Ok(Ok(result)) => result,
-        Ok(Err(error)) => Err(error),
+        Ok(Err(_)) => Err(AgentError::new(
+            "BLUETOOTH_DISCOVERY_FAILED",
+            "Bluetooth discovery task did not complete",
+        )),
         Err(_) => Err(AgentError::new(
             "BLUETOOTH_DISCOVERY_TIMEOUT",
             "Bluetooth discovery timed out; check that Bluetooth is on and retry",
