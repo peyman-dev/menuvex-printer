@@ -158,6 +158,32 @@ impl Storage {
         self.db.execute("UPDATE jobs SET status='cancelled' WHERE job_id=?1", [id])?;
         self.job(id)
     }
+    /// Re-queue a failed job for another delivery attempt. Refused for uncertain outcomes:
+    /// those bytes may already have reached the printer, so reprinting must be an explicit
+    /// operator decision with a new job ID, never an automatic retry. Attempt counter resets
+    /// so the normal max-attempts policy applies to the new delivery.
+    pub fn retry(&self, id: &str) -> Result<Job> {
+        let j = self.job(id)?;
+        if j.status != "failed" {
+            return Err(AgentError::new(
+                "JOB_NOT_RETRYABLE",
+                "Only failed jobs can be retried",
+            ));
+        }
+        if j.error.as_ref().is_some_and(|e| e.uncertain) {
+            let mut error = AgentError::new(
+                "PRINT_OUTCOME_UNKNOWN",
+                "This job's outcome is uncertain: its data may have reached the printer. Check the paper before reprinting with a new job ID; it cannot be retried automatically.",
+            );
+            error.uncertain = true;
+            return Err(error);
+        }
+        self.db.execute(
+            "UPDATE jobs SET status='queued', attempts=0, next_at=?2, error=NULL WHERE job_id=?1",
+            params![id, now()],
+        )?;
+        self.job(id)
+    }
     /// Empty the queue: cancel every queued job and delete all finished history rows. A job in
     /// `printing` is never touched — its bytes may already be at the printer. Deleting history
     /// also removes the duplicate-submission protection of those job IDs (documented in
@@ -187,12 +213,7 @@ impl Storage {
     }
 }
 pub fn deliver(transport: &dyn Transport, printer: &Printer, bytes: &[u8]) -> Result<()> {
-    for copy in 0..printer.copies {
-        if let Err(e) = transport.send(printer, bytes) {
-            return Err(if copy > 0 { AgentError::uncertain() } else { e });
-        }
-    }
-    Ok(())
+    transport.send_copies(printer, bytes, printer.copies)
 }
 #[cfg(test)]
 mod tests {
@@ -209,6 +230,9 @@ mod tests {
             cut: true,
             font_family: "Noto Sans Arabic".into(),
             font_size: 24,
+            raw_passthrough: false,
+            force_raw: false,
+            usb_fallback_target: None,
         }
     }
     fn doc() -> Document {
@@ -264,6 +288,24 @@ mod tests {
         s.enqueue("cancel", &printer(), &doc()).unwrap();
         assert_eq!(s.cancel("cancel").unwrap().status, "cancelled");
         assert_eq!(backoff(100), 60);
+    }
+    #[test]
+    fn retry_requeues_known_failures_but_refuses_uncertain_ones() {
+        let d = tempfile::tempdir().unwrap();
+        let mut s = Storage::open(&d.path().join("q.db")).unwrap();
+        s.enqueue("known", &printer(), &doc()).unwrap();
+        s.claim(now()).unwrap();
+        s.finish("known", Err(AgentError::retry("PRINTER_OFFLINE")), 1, now())
+            .unwrap();
+        assert_eq!(s.retry("known").unwrap().status, "queued");
+        // A queued job is not retryable.
+        assert!(s.retry("known").is_err());
+        s.claim(now()).unwrap();
+        s.finish("known", Err(AgentError::uncertain()), 3, now()).unwrap();
+        let error = s.retry("known").unwrap_err();
+        assert_eq!(error.code, "PRINT_OUTCOME_UNKNOWN");
+        assert!(error.uncertain);
+        assert_eq!(s.job("known").unwrap().status, "failed");
     }
     #[test]
     fn clear_cancels_queued_deletes_history_and_keeps_printing() {
