@@ -8,7 +8,7 @@ pub mod usb_policy;
 use crate::{
     error::{ AgentError, Result },
     protocol::{ valid_id, text_ok },
-    printers::usb_policy::{ apply_fallback_with_decision, fallback_decision, FallbackDecision, UsbFailure },
+    printers::usb_policy::{ apply_fallback_with_decision, fallback_decision, FallbackDecision, UsbFailure, UsbFailureStage },
 };
 use serde::{ Serialize, Deserialize };
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
