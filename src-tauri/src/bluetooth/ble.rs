@@ -114,6 +114,14 @@ mod imp {
             || normalize_hardware_id(uuid) == normalize_hardware_id(wanted)
     }
 
+    fn write_type_of(c: &Characteristic) -> WriteType {
+        if c.properties.contains(CharPropFlags::WRITE_WITHOUT_RESPONSE) {
+            WriteType::WithoutResponse
+        } else {
+            WriteType::WithResponse
+        }
+    }
+
     /// Pick the characteristic to write to. Preference order documented at module level.
     fn select_characteristic<'a>(
         services: &'a BTreeSet<Service>,
@@ -127,32 +135,29 @@ mod imp {
                     || c.properties.contains(CharPropFlags::WRITE_WITHOUT_RESPONSE)
             })
             .collect();
-        let pick = |c: &Characteristic| {
-            let write_type =
-                if c.properties.contains(CharPropFlags::WRITE_WITHOUT_RESPONSE) {
-                    WriteType::WithoutResponse
-                } else {
-                    WriteType::WithResponse
-                };
-            (c, write_type)
-        };
         if let Some(wanted) = wanted {
-            if let Some(c) = writable.iter().find(|c| uuid_eq(&c.uuid.to_string(), wanted)) {
-                return Some(pick(c));
+            if let Some(c) = writable
+                .iter()
+                .copied()
+                .find(|c| uuid_eq(&c.uuid.to_string(), wanted))
+            {
+                return Some((c, write_type_of(c)));
             }
         }
         // De-facto thermal-printer UART characteristic used by most ESC/POS BLE modules.
         if let Some(c) = writable
             .iter()
+            .copied()
             .find(|c| uuid_eq(&c.uuid.to_string(), "0000ff02-0000-1000-8000-00805f9b34fb"))
         {
-            return Some(pick(c));
+            return Some((c, write_type_of(c)));
         }
         writable
             .iter()
+            .copied()
             .find(|c| c.properties.contains(CharPropFlags::WRITE_WITHOUT_RESPONSE))
-            .map(|c| pick(c))
-            .or_else(|| writable.first().map(|c| pick(c)))
+            .map(|c| (c, write_type_of(c)))
+            .or_else(|| writable.first().copied().map(|c| (c, write_type_of(c))))
     }
 
     async fn find_peripheral(

@@ -64,12 +64,11 @@ jobs:
         shell: bash
         run: |
           set +e
-          cargo test --manifest-path src-tauri/Cargo.toml --no-default-features 2>&1 | tee /tmp/cargo-test.log
+          CARGO_TERM_COLOR=never cargo test --manifest-path src-tauri/Cargo.toml --no-default-features 2>&1 | tee /tmp/cargo-test.log
           status=${PIPESTATUS[0]}
-          sed -i 's/\x1b\[[0-9;]*m//g' /tmp/cargo-test.log
           if [ "$status" -ne 0 ]; then
             echo "::error::cargo test failed (exit $status); key lines follow as annotations"
-            grep -nE "error(\[|:)|^test result:|FAILED|failures:" /tmp/cargo-test.log | head -6 | cut -d: -f1 | while IFS= read -r n; do sed -n "${n},$((n+16))p" /tmp/cargo-test.log; echo "-----"; done | while IFS= read -r line; do
+            grep -nE "^error|^test result:|FAILED|failures:" /tmp/cargo-test.log | head -6 | cut -d: -f1 | while IFS= read -r n; do sed -n "${n},$((n+16))p" /tmp/cargo-test.log; echo "-----"; done | while IFS= read -r line; do
               line=${line//%/\%25}
               echo "::error::${line}"
             done
@@ -79,10 +78,9 @@ jobs:
         shell: bash
         run: |
           set +e
-          npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --features bluetooth 2>&1 | tee /tmp/tauri-build.log
+          CARGO_TERM_COLOR=never npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --features bluetooth 2>&1 | tee /tmp/tauri-build.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
-            sed -i 's/\x1b\[[0-9;]*m//g' /tmp/tauri-build.log
             echo "::error::tauri build failed (exit $status); key lines follow"
             grep -nE "error(\[|:)|failed to build|panicked" /tmp/tauri-build.log | head -6 | cut -d: -f1 | while IFS= read -r n; do sed -n "${n},$((n+16))p" /tmp/tauri-build.log; echo "-----"; done | while IFS= read -r line; do
               line=${line//%/\%25}
