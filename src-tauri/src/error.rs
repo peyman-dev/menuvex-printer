@@ -52,7 +52,7 @@ impl AgentError {
         Self::new(
             "UNSUPPORTED_CONNECTION_TYPE",
             &format!(
-                "Unsupported printer connection type: \"{shown}\". Supported: \"network\", \"usb\", \"spooler\"."
+                "Unsupported printer connection type: \"{shown}\". Supported: \"network\", \"usb\", \"spooler\", \"bluetoothClassic\", \"bluetoothLe\"."
             ),
         )
     }

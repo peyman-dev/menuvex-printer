@@ -159,13 +159,21 @@ impl State {
                         // The website-facing wire therefore only ever carries `network` or `usb`,
                         // which is what keeps a strict discriminated union on the frontend valid.
                         v["connection"] = p.connection.api_value();
-                        v["status"] = json!(
+                        let status: &str =
                             if active.as_deref() == Some(&p.id) {
                                 "busy"
                             } else {
                                 statuses.get(&p.id).map(String::as_str).unwrap_or("unknown")
-                            }
-                        );
+                            };
+                        v["status"] = json!(status);
+                        // Additive unified device view (Phase 3): richer connection state
+                        // and hardware identity. Older clients strip unknown fields and keep
+                        // using `status` + the compat connection descriptor above.
+                        let state =
+                            crate::devices::ConnectionState::from_status(status, None);
+                        v["connectionState"] = json!(state.as_str());
+                        v["device"] = serde_json::to_value(crate::devices::device_info(p, status))
+                            .unwrap_or(Value::Null);
                         v
                     })
                     .collect::<Vec<_>>()
@@ -215,6 +223,12 @@ impl State {
             Command::QueueCancel { job_id } => {
                 let j = lock(&self.store, "store").cancel(&job_id)?;
                 self.job_event(&j);
+                Ok(json!(j))
+            }
+            Command::QueueRetry { job_id } => {
+                let j = lock(&self.store, "store").retry(&job_id)?;
+                self.job_event(&j);
+                self.wake.notify_one();
                 Ok(json!(j))
             }
             Command::QueueClear => {
@@ -360,6 +374,12 @@ impl State {
                 crate::printers::Connection::Network { host, port } => format!("{host}:{port}"),
                 crate::printers::Connection::Usb { vendor_id, product_id, .. } => {
                     format!("direct-usb:{vendor_id:04X}:{product_id:04X}")
+                }
+                crate::printers::Connection::BluetoothClassic { address, .. } => {
+                    format!("bluetooth-classic:{address}")
+                }
+                crate::printers::Connection::Ble { peripheral_id, .. } => {
+                    format!("bluetooth-le:{peripheral_id}")
                 }
             };
             let preview = raw_hex_preview(&bytes);

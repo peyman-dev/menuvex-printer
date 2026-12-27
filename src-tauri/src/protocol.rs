@@ -270,6 +270,11 @@ pub enum Command {
         #[serde(rename = "jobId")] job_id: String,
     },
     #[serde(rename = "queue.clear")] QueueClear,
+    /// Re-queue a failed job whose outcome is known (never an uncertain one). The queue
+    /// refuses uncertain failures outright, so a client cannot cause a duplicate print.
+    #[serde(rename = "queue.retry")] QueueRetry {
+        #[serde(rename = "jobId")] job_id: String,
+    },
     #[serde(rename = "discover.network")] DiscoverNetwork,
     #[serde(rename = "printers.installed")] PrintersInstalled,
     #[serde(rename = "printer.save")] PrinterSave {
@@ -319,7 +324,8 @@ pub fn parse(text: &str) -> Result<Request> {
         Command::PrinterSave { .. } => &["printer"],
         Command::PrinterTest { .. } => &["printerId", "jobId"],
         Command::Print { .. } => &["printerId", "jobId", "document"],
-        Command::PrintStatus { .. } | Command::QueueCancel { .. } => &["jobId"],
+        Command::PrintStatus { .. } | Command::QueueCancel { .. } |
+        Command::QueueRetry { .. } => &["jobId"],
     };
     if obj.keys().any(|key| {
         !["version", "requestId", "type"].contains(&key.as_str()) &&
@@ -337,7 +343,8 @@ pub fn parse(text: &str) -> Result<Request> {
         }
         Command::PrinterTest { job_id, printer_id } => ids(&[job_id, printer_id])?,
         Command::PrinterGet { printer_id } => ids(&[printer_id])?,
-        Command::PrintStatus { job_id } | Command::QueueCancel { job_id } => ids(&[job_id])?,
+        Command::PrintStatus { job_id } | Command::QueueCancel { job_id } |
+        Command::QueueRetry { job_id } => ids(&[job_id])?,
         Command::Authenticate { proof } if proof.len() > 128 => {
             return Err(AgentError::new("AUTH_FAILED", "Invalid proof"));
         }
@@ -378,6 +385,7 @@ mod tests {
             json!({"type":"queue.list"}),
             json!({"type":"queue.cancel","jobId":"order:1"}),
             json!({"type":"queue.clear"}),
+            json!({"type":"queue.retry","jobId":"order:1"}),
             json!({"type":"discover.network"}),
             json!({"type":"printers.installed"}),
             json!({"type":"agent.shutdown"}),

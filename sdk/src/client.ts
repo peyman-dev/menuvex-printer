@@ -105,7 +105,7 @@ function connectionMismatch(error: z.ZodError, value: unknown): string {
   const where = issue ? ` at ${issue.path.join('.')}` : '';
   return (
     `Unsupported printer connection type: ${shown}${where}. ` +
-    'Supported: "network", "usb", "spooler". ' +
+    'Supported: "network", "usb", "spooler", "bluetoothClassic", "bluetoothLe". ' +
     'نوع اتصال پرینتر با SDK سازگار نیست؛ SDK و اعتبارسنجی سایت را هماهنگ کنید. ' +
     'این خطا مربوط به مجوز USB نیست.'
   );
@@ -487,6 +487,14 @@ export class PrinterAgentClient {
   }
   async cancelJob(jobId: string): Promise<void> {
     await this.rpc('queue.cancel', { jobId: id.parse(jobId) }, jobSchema);
+  }
+  /**
+   * Re-queue a failed job whose outcome is known. The agent refuses uncertain failures
+   * (data may already have reached the printer) with PRINT_OUTCOME_UNKNOWN — check the
+   * paper and resubmit with a new job ID instead of retrying those.
+   */
+  async retryJob(jobId: string): Promise<PrintJob> {
+    return this.rpc('queue.retry', { jobId: id.parse(jobId) }, jobSchema);
   }
   /**
    * Empty the queue: cancels every queued job and deletes finished history. A job that is

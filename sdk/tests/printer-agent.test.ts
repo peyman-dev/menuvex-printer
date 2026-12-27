@@ -184,10 +184,23 @@ describe('printer connection schema', () => {
         alternate: 0,
       },
       { type: 'spooler', queueName: 'POS-80' },
+      { type: 'bluetoothClassic', address: 'AA:BB:CC:DD:EE:FF', devicePath: 'COM5' },
+      {
+        type: 'bluetoothLe',
+        peripheralId: 'id-1',
+        address: 'AA:BB:CC:DD:EE:FF',
+        characteristicUuid: '0000ff02-0000-1000-8000-00805f9b34fb',
+      },
     ]) {
       expect(connectionSchema.parse(connection).type).toBe(connection.type);
     }
-    expect([...CONNECTION_TYPES]).toEqual(['spooler', 'network', 'usb']);
+    expect([...CONNECTION_TYPES]).toEqual([
+      'spooler',
+      'network',
+      'usb',
+      'bluetoothClassic',
+      'bluetoothLe',
+    ]);
   });
 
   it('names the value it rejected instead of saying "Invalid input"', () => {
@@ -341,7 +354,7 @@ describe('printer failures stay contained', () => {
     sockets[0].saveError = {
       code: 'UNSUPPORTED_CONNECTION_TYPE',
       message:
-        'Unsupported printer connection type: "lan". Supported: "network", "usb", "spooler".',
+        'Unsupported printer connection type: "lan". Supported: "network", "usb", "spooler", "bluetoothClassic", "bluetoothLe".',
     };
     const rejected = await c.savePrinter(input).catch((e: unknown) => e);
     expect((rejected as AgentError).code).toBe('UNSUPPORTED_CONNECTION_TYPE');

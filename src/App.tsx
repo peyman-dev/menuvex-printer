@@ -2,9 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import type { AgentStatus, Printer, PrintJob } from '../sdk/src/types';
 import { api, desktop, errorText, type Config } from './lib/agent';
+import { PAGE_TITLES, type PageKey } from './lib/nav';
 import { ConnectionStatus } from './components/ConnectionStatus';
-import { PrinterList } from './components/PrinterList';
-import { Settings } from './components/Settings';
+import { Icon, type IconName } from './components/ds';
+import { DashboardPage } from './pages/DashboardPage';
+import { PrintersPage } from './pages/PrintersPage';
+import { AddPrinterPage } from './pages/AddPrinterPage';
+import { PrinterDetailsPage } from './pages/PrinterDetailsPage';
+import { QueuePage } from './pages/QueuePage';
+import { DiagnosticsPage } from './pages/DiagnosticsPage';
+import { SettingsPage, type Theme } from './pages/SettingsPage';
+
 const emptyConfig: Config = {
   port: 8765,
   maxAttempts: 3,
@@ -13,21 +21,46 @@ const emptyConfig: Config = {
   printers: [],
   routes: [],
 };
-const statusLabel = {
-  queued: 'در صف',
-  printing: 'در حال ارسال',
-  completed: 'ارسال شد',
-  failed: 'ناموفق',
-  cancelled: 'لغوشده',
-};
+
+const NAV: { key: Exclude<PageKey, 'details'>; icon: IconName; label: string }[] = [
+  { key: 'dashboard', icon: 'dashboard', label: 'داشبورد' },
+  { key: 'printers', icon: 'printer', label: 'پرینترهای من' },
+  { key: 'add', icon: 'plus', label: 'افزودن پرینتر' },
+  { key: 'queue', icon: 'queue', label: 'صف چاپ' },
+  { key: 'diagnostics', icon: 'diagnostics', label: 'عیب‌یابی' },
+  { key: 'settings', icon: 'settings', label: 'تنظیمات' },
+];
+
+const PAGE_KEYS: PageKey[] = ['dashboard', 'printers', 'add', 'details', 'queue', 'diagnostics', 'settings'];
+
+function initialTheme(): Theme {
+  try {
+    return localStorage.getItem('menuvex-theme') === 'dark' ? 'dark' : 'light';
+  } catch {
+    return 'light';
+  }
+}
+
 export default function App() {
-  const [tab, setTab] = useState('printers');
+  const [page, setPage] = useState<PageKey>('dashboard');
+  const [selectedPrinterId, setSelectedPrinterId] = useState('');
   const [config, setConfig] = useState<Config>(emptyConfig);
   const [printers, setPrinters] = useState<Printer[]>([]);
   const [jobs, setJobs] = useState<PrintJob[]>([]);
   const [status, setStatus] = useState<AgentStatus | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [theme, setTheme] = useState<Theme>(initialTheme);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      localStorage.setItem('menuvex-theme', theme);
+    } catch {
+      /* storage unavailable (preview) — theme still applies to this session */
+    }
+  }, [theme]);
+
   const refresh = useCallback(async () => {
     if (!desktop) return;
     const [c, p, j, s] = await Promise.all([
@@ -41,6 +74,7 @@ export default function App() {
     setJobs(j);
     setStatus(s);
   }, []);
+
   useEffect(() => {
     void refresh().catch((e) => setError(errorText(e)));
     if (!desktop) return;
@@ -48,7 +82,12 @@ export default function App() {
     let cleanup: (() => void)[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     void Promise.all([
-      listen<string>('navigate', (e) => setTab(e.payload === 'open' ? 'printers' : e.payload)),
+      listen<string>('navigate', (e) => {
+        // Tray/single-instance payloads: legacy tab names ('printers' | 'queue' |
+        // 'settings') still map onto the new pages; 'open' lands on My Printers.
+        const target = e.payload === 'open' ? 'printers' : e.payload;
+        if ((PAGE_KEYS as string[]).includes(target)) setPage(target as PageKey);
+      }),
       listen('agent-event', () => {
         clearTimeout(timer);
         timer = setTimeout(() => void refresh().catch((e) => setError(errorText(e))), 150);
@@ -65,6 +104,7 @@ export default function App() {
       clearTimeout(initial);
     };
   }, [refresh]);
+
   function run(f: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -74,31 +114,45 @@ export default function App() {
       .catch((e) => setError(errorText(e)))
       .finally(() => setBusy(false));
   }
+
   const save = async (c: Config) => {
     await api.save(c);
     setConfig(c);
   };
+
+  const openDetails = (printerId: string) => {
+    setSelectedPrinterId(printerId);
+    setPage('details');
+  };
+
   const pending = jobs.filter((j) => j.status === 'queued' || j.status === 'printing').length;
+  const failed = jobs.filter((j) => j.status === 'failed').length;
+
   return (
     <div className="app">
       <aside>
         <div className="brand">
           <img className="brand-mark" src="/favicon.png" alt="MenuVex" />
           <div>
-            MenuVex<small>PRINTER AGENT</small>
+            MenuVex<small>PRINTER PLATFORM</small>
           </div>
         </div>
         <div className="workspace-label">فضای چاپ شما</div>
-        <nav>
-          {[
-            ['printers', '▤', 'پرینترها'],
-            ['queue', '☷', 'صف چاپ'],
-            ['settings', '⚙', 'تنظیمات'],
-          ].map(([key, icon, label]) => (
-            <button className={tab === key ? 'active' : ''} key={key} onClick={() => setTab(key)}>
-              <span>{icon}</span>
-              {label}
-              {key === 'queue' && pending > 0 && <b>{pending}</b>}
+        <nav aria-label="صفحات اصلی">
+          {NAV.map((item) => (
+            <button
+              className={page === item.key ? 'active' : ''}
+              key={item.key}
+              aria-current={page === item.key ? 'page' : undefined}
+              onClick={() => setPage(item.key)}
+            >
+              <span className="nav-icon">
+                <Icon name={item.icon} />
+              </span>
+              {item.label}
+              {item.key === 'queue' && pending > 0 && <b>{pending.toLocaleString('fa-IR')}</b>}
+              {item.key === 'diagnostics' && failed > 0 && <b>{failed.toLocaleString('fa-IR')}</b>}
+              {item.key === 'printers' && printers.length > 0 && <b>{printers.length.toLocaleString('fa-IR')}</b>}
             </button>
           ))}
         </nav>
@@ -108,42 +162,33 @@ export default function App() {
           <p>
             چاپ مستقیم از MenuVex
             <br />
-            بدون انتخاب مجدد دستگاه
+            بدون واسطهٔ ابری اجباری
           </p>
-          <span className="mono">v1.0.0</span>
+          <span className="mono">v2.0.0</span>
         </div>
       </aside>
       <main>
         <header>
           <span className="breadcrumb">
-            MenuVex <span>/</span> مدیریت چاپ
+            MenuVex <span>/</span> {PAGE_TITLES[page]}
           </span>
-          <ConnectionStatus status={status} desktop={desktop} />
+          <div className="header-actions">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm theme-toggle"
+              aria-label={theme === 'dark' ? 'تم روشن' : 'تم تیره'}
+              title={theme === 'dark' ? 'تم روشن' : 'تم تیره'}
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
+            </button>
+            <ConnectionStatus status={status} desktop={desktop} />
+          </div>
         </header>
         <div className="content">
-          <div className="hero">
-            <div>
-              <p className="eyebrow">YOUR LOCAL PRINTING COMPANION</p>
-              <h1>
-                سفارش ثبت شود.
-                <br />
-                <span>فاکتور چاپ شود.</span>
-              </h1>
-              <p>ارتباط پایدار بین صندوق شما و پرینترهای کافه.</p>
-            </div>
-            <div className="connection-diagram">
-              <span>MenuVex PWA</span>
-              <i>↓</i>
-              <strong>
-                Print Agent <span className="dot" />
-              </strong>
-              <i>↓</i>
-              <span>USB / LAN Printer</span>
-            </div>
-          </div>
           {!desktop && (
             <div className="notice">
-              <strong>این صفحه فقط رابط Agent است.</strong> اتصال به سخت‌افزار و keychain در مرورگر
+              <strong>این صفحه پیش‌نمایش رابط است.</strong> اتصال به سخت‌افزار و keychain در مرورگر
               در دسترس نیست. برای استفاده واقعی برنامه Tauri را اجرا کنید؛ هیچ پرینتر یا job ساختگی
               نمایش داده نمی‌شود.
             </div>
@@ -161,135 +206,84 @@ export default function App() {
               {status.serverError}
             </div>
           )}
-          <div className="summary">
-            <div>
-              <span>پرینترهای تنظیم‌شده</span>
-              <strong>{printers.length.toLocaleString('fa-IR')}</strong>
-            </div>
-            <div>
-              <span>در انتظار ارسال</span>
-              <strong>{pending.toLocaleString('fa-IR')}</strong>
-            </div>
-            <div>
-              <span>اتصال محلی</span>
-              <strong className="mono small">127.0.0.1:{status?.port ?? config.port}</strong>
-            </div>
-          </div>
-          {tab === 'printers' && (
-            <PrinterList
+
+          {page === 'dashboard' && (
+            <DashboardPage
+              printers={printers}
+              jobs={jobs}
+              status={status}
+              busy={busy}
+              desktop={desktop}
+              onNavigate={setPage}
+              onRefresh={() => run(refresh)}
+            />
+          )}
+          {page === 'printers' && (
+            <PrintersPage
               printers={printers}
               config={config}
               save={save}
               disabled={!desktop || busy}
               run={run}
+              onOpenDetails={openDetails}
             />
           )}
-          {tab === 'settings' && (
-            <Settings config={config} save={save} run={run} disabled={!desktop || busy} />
+          {page === 'add' && (
+            <AddPrinterPage
+              config={config}
+              save={save}
+              onOpenDetails={openDetails}
+              onGoPrinters={() => setPage('printers')}
+            />
           )}
-          {tab === 'queue' && (
-            <section>
-              <div className="section-heading">
-                <div>
-                  <p className="eyebrow">PRINT QUEUE</p>
-                  <h2>صف چاپ</h2>
-                </div>
-                <div className="actions">
-                  <button
-                    className="secondary"
-                    disabled={!desktop || busy}
-                    onClick={() => run(refresh)}
-                  >
-                    به‌روزرسانی
-                  </button>
-                  <button
-                    className="danger"
-                    disabled={!desktop || busy || jobs.length === 0}
-                    onClick={() => {
-                      if (
-                        confirm(
-                          'صف چاپ خالی شود؟ jobهای در انتظار لغو و تاریخچه حذف می‌شود. job در حال چاپ دست نمی‌خورد و شناسه‌های حذف‌شده در صورت ارسال دوباره، دوباره چاپ می‌شوند.',
-                        )
-                      )
-                        run(async () => {
-                          await api.clearQueue();
-                          await refresh();
-                        });
-                    }}
-                  >
-                    پاک‌سازی صف
-                  </button>
-                </div>
-              </div>
-              <p className="muted">
-                ۵۰۰ job اخیر · «ارسال شد» تأیید چاپ فیزیکی نیست. نتیجه نامشخص را قبل از چاپ مجدد
-                بررسی کنید.
-              </p>
-              {jobs.length === 0 ? (
-                <div className="empty">
-                  <span className="empty-icon">☷</span>
-                  <h3>هنوز job چاپی وجود ندارد</h3>
-                  <p>درخواست‌های چاپ و نتیجه ارسال آن‌ها اینجا نمایش داده می‌شود.</p>
-                </div>
-              ) : (
-                <div className="table-wrap">
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>شناسه</th>
-                        <th>پرینتر</th>
-                        <th>وضعیت</th>
-                        <th>تلاش</th>
-                        <th />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {jobs.map((j) => (
-                        <tr key={j.jobId}>
-                          <td>
-                            <span className="mono">{j.jobId}</span>
-                            <small>{new Date(j.createdAt * 1000).toLocaleString('fa-IR')}</small>
-                            {j.error && (
-                              <small className="error-text">
-                                {j.error.code} — {j.error.message}
-                              </small>
-                            )}
-                          </td>
-                          <td>{printers.find((p) => p.id === j.printerId)?.name ?? j.printerId}</td>
-                          <td>
-                            <span
-                              className={`tag ${j.status === 'completed' ? 'online' : j.status === 'failed' ? 'offline' : ''}`}
-                            >
-                              {statusLabel[j.status]}
-                            </span>
-                          </td>
-                          <td>{j.attempts}</td>
-                          <td>
-                            {j.status === 'queued' && (
-                              <button
-                                disabled={busy}
-                                className="subtle"
-                                onClick={() =>
-                                  run(async () => {
-                                    await api.cancel(j.jobId);
-                                  })
-                                }
-                              >
-                                لغو
-                              </button>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
+          {page === 'details' && (
+            <PrinterDetailsPage
+              printerId={selectedPrinterId}
+              config={config}
+              printers={printers}
+              jobs={jobs}
+              busy={busy}
+              desktop={desktop}
+              save={save}
+              run={run}
+              onBack={() => setPage('printers')}
+              onRemoved={() => setPage('printers')}
+            />
           )}
+          {page === 'queue' && (
+            <QueuePage
+              jobs={jobs}
+              printers={printers}
+              busy={busy}
+              desktop={desktop}
+              run={run}
+              refresh={refresh}
+              onOpenPrinter={openDetails}
+            />
+          )}
+          {page === 'diagnostics' && (
+            <DiagnosticsPage
+              printers={printers}
+              jobs={jobs}
+              desktop={desktop}
+              busy={busy}
+              onOpenPrinter={openDetails}
+            />
+          )}
+          {page === 'settings' && (
+            <SettingsPage
+              config={config}
+              save={save}
+              run={run}
+              disabled={!desktop || busy}
+              theme={theme}
+              onThemeChange={setTheme}
+            />
+          )}
+
           <footer>
             <span>تمام ارتباط سخت‌افزاری روی همین دستگاه انجام می‌شود.</span>
-            <span className="mono">ESC/POS · USB · TCP/9100</span>
+            <span className="mono">ESC/POS · USB · LAN · Bluetooth</span>
           </footer>
         </div>
       </main>

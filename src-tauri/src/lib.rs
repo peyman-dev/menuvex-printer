@@ -1,5 +1,10 @@
+pub mod bluetooth;
 pub mod config;
+pub mod connection_manager;
+pub mod devices;
+pub mod diagnostics;
 pub mod error;
+pub mod platform;
 pub mod print;
 pub mod printers;
 pub mod protocol;

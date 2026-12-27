@@ -2,6 +2,7 @@ name: Build MenuVex Installers
 on:
   push:
     branches: ['arena/01a0affb-menuvex-printer']
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
 permissions:
@@ -35,7 +36,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             bundles: nsis
             label: Windows-x64
-          - os: macos-14
+          - os: macos-15
             target: aarch64-apple-darwin
             bundles: dmg
             label: macOS-Apple-Silicon
@@ -57,12 +58,36 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libusb-1.0-0-dev libdbus-1-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev
+          sudo apt-get install -y build-essential pkg-config libusb-1.0-0-dev libudev-dev libdbus-1-dev libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf libssl-dev
       - run: npm ci
       - name: Rust unit tests and real SDK integration with test transport
-        run: cargo test --manifest-path src-tauri/Cargo.toml --no-default-features
+        shell: bash
+        run: |
+          set +e
+          CARGO_TERM_COLOR=never cargo test --manifest-path src-tauri/Cargo.toml --no-default-features 2>&1 | tee /tmp/cargo-test.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error::cargo test failed (exit $status); key lines follow as annotations"
+            grep -nE "^error|^test result:|FAILED|failures:" /tmp/cargo-test.log | head -6 | cut -d: -f1 | while IFS= read -r n; do sed -n "${n},$((n+16))p" /tmp/cargo-test.log; echo "-----"; done | while IFS= read -r line; do
+              line=${line//%/\%25}
+              echo "::error::${line}"
+            done
+          fi
+          exit $status
       - name: Native build candidate (not a signed production release)
-        run: npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }}
+        shell: bash
+        run: |
+          set +e
+          CARGO_TERM_COLOR=never npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --features bluetooth 2>&1 | tee /tmp/tauri-build.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::error::tauri build failed (exit $status); key lines follow"
+            grep -nE "error(\[|:)|failed to build|panicked" /tmp/tauri-build.log | head -6 | cut -d: -f1 | while IFS= read -r n; do sed -n "${n},$((n+16))p" /tmp/tauri-build.log; echo "-----"; done | while IFS= read -r line; do
+              line=${line//%/\%25}
+              echo "::error::${line}"
+            done
+          fi
+          exit $status
       - name: Prepare installer-only downloads and SHA256 checksums
         run: node scripts/collect-installers.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@v4

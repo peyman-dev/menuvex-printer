@@ -1,4 +1,4 @@
-# MenuVex Printer Agent · 1.0.0
+# MenuVex Printer Agent · 2.0.0
 
 Standalone Tauri 2 / Rust / React agent for OS-spooler and LAN ESC/POS printing with a typed MenuVex PWA SDK; direct USB is an opt-in feature. **No Electron, browser WebUSB access, public hardware listener, or simulated production printers.**
 
@@ -115,6 +115,13 @@ RAW ESC/POS has no transactional exactly-once physical-print acknowledgement. `c
 Direct-USB compatibility is **not universal** and direct access is omitted from default builds (enable Cargo feature `libusb` explicitly). Windows typically needs a compatible WinUSB driver; the Agent never changes it automatically, and replacing it can break vendor-driver printing. Printer Class only is deliberately conservative. Prefer an installed Windows RAW spooler queue or LAN where driver changes are unacceptable; spooler keeps the vendor driver in place.
 
 Browser loopback access can be blocked by CSP, browser local-network permissions, enterprise policy or mixed-content handling. “Unreachable” does not prove “not installed.” Test the actual HTTPS PWA on supported browsers; do not instruct cashiers to disable browser security. See [security](docs/security.md).
+
+## Universal Platform (Bluetooth, unified devices, diagnostics)
+
+The modern app adds a unified device model with dedup, Bluetooth Classic (SPP serial) and
+Bluetooth LE (btleplug/GATT) behind `--features bluetooth`, a 7-page redesigned UI and a
+Diagnostics center. Platform matrix, limitations and module map:
+[`docs/universal-platform.md`](docs/universal-platform.md).
 
 ## Documentation
 

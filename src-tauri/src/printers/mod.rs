@@ -8,7 +8,7 @@ pub mod usb_policy;
 use crate::{
     error::{ AgentError, Result },
     protocol::{ valid_id, text_ok },
-    printers::usb_policy::{ apply_fallback_with_decision, fallback_decision, FallbackDecision, UsbFailure },
+    printers::usb_policy::{ apply_fallback_with_decision, fallback_decision, FallbackDecision, UsbFailure, UsbFailureStage },
 };
 use serde::{ Serialize, Deserialize };
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -33,11 +33,46 @@ pub enum Connection {
         endpoint: u8,
         alternate: u8,
     },
+    /// Bluetooth Classic SPP printer. `device_path` is the OS-paired serial port the OS
+    /// created for this device (Windows virtual COM, Linux /dev/rfcommN, macOS /dev/cu.*);
+    /// `address` is the Bluetooth MAC when known, else the device path itself.
+    #[serde(rename = "bluetoothClassic")]
+    BluetoothClassic {
+        address: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(rename = "devicePath")]
+        device_path: String,
+    },
+    /// Bluetooth Low Energy printer. `peripheral_id` is the btleplug platform identifier
+    /// used to reconnect; `address` (MAC) is kept when the platform exposes it.
+    #[serde(rename = "bluetoothLe")]
+    Ble {
+        #[serde(rename = "peripheralId")]
+        peripheral_id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        address: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        #[serde(
+            rename = "serviceUuid",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        service_uuid: Option<String>,
+        #[serde(
+            rename = "characteristicUuid",
+            default,
+            skip_serializing_if = "Option::is_none"
+        )]
+        characteristic_uuid: Option<String>,
+    },
 }
 
 /// Connection types this agent understands. Anything else is rejected by name, so an operator
 /// sees the offending value instead of a generic parser error.
-pub const CONNECTION_TYPES: [&str; 3] = ["network", "usb", "spooler"];
+pub const CONNECTION_TYPES: [&str; 5] =
+    ["network", "usb", "spooler", "bluetoothClassic", "bluetoothLe"];
 
 /// Reject an unknown `connection.type` **before** serde turns it into the anonymous
 /// `INVALID_PAYLOAD: Invalid or unsupported payload` message. Called on every path that can
@@ -62,6 +97,8 @@ impl Connection {
             Self::Network { .. } => "network",
             Self::Spooler { .. } => "spooler",
             Self::Usb { .. } => "usb",
+            Self::BluetoothClassic { .. } => "bluetoothClassic",
+            Self::Ble { .. } => "bluetoothLe",
         }
     }
 
@@ -81,6 +118,33 @@ impl Connection {
                 "endpoint": 0,
                 "alternate": 0
             }),
+            // Bluetooth has no representation in older frontends' discriminated unions.
+            // Publish it on the same reserved USB-shaped descriptor as spooler queues
+            // (vendorId 0 + prefixed serial) so strict legacy clients keep parsing the
+            // whole printers.list payload; `normalize_api_compat` restores the real
+            // transport on save. New clients additionally get `connectionState`/`device`.
+            Self::BluetoothClassic { device_path, .. } => serde_json::json!({
+                "type": "usb",
+                "vendorId": 0,
+                "productId": 0,
+                "serial": format!("bluetoothClassic:{device_path}"),
+                "bus": 0,
+                "ports": [],
+                "interface": 0,
+                "endpoint": 0,
+                "alternate": 0
+            }),
+            Self::Ble { peripheral_id, .. } => serde_json::json!({
+                "type": "usb",
+                "vendorId": 0,
+                "productId": 0,
+                "serial": format!("bluetoothLe:{peripheral_id}"),
+                "bus": 0,
+                "ports": [],
+                "interface": 0,
+                "endpoint": 0,
+                "alternate": 0
+            }),
             _ => serde_json::to_value(self).expect("connection serialization is infallible"),
         }
     }
@@ -88,16 +152,33 @@ impl Connection {
     /// Normalize the reserved USB-shaped descriptor back into its real spooler transport before
     /// validating or persisting a `printer.save` request. Vendor ID zero is not a valid USB VID.
     pub fn normalize_api_compat(&mut self) {
-        let queue_name = match self {
+        let compat_serial = match self {
             Self::Usb {
                 vendor_id: 0,
                 serial: Some(serial),
                 ..
-            } => serial.strip_prefix("queue:").map(str::to_owned),
+            } => Some(serial.clone()),
             _ => None,
         };
-        if let Some(queue_name) = queue_name {
-            *self = Self::Spooler { queue_name };
+        let Some(serial) = compat_serial else {
+            return;
+        };
+        if let Some(queue_name) = serial.strip_prefix("queue:") {
+            *self = Self::Spooler { queue_name: queue_name.to_owned() };
+        } else if let Some(path) = serial.strip_prefix("bluetoothClassic:") {
+            *self = Self::BluetoothClassic {
+                address: path.to_owned(),
+                name: None,
+                device_path: path.to_owned(),
+            };
+        } else if let Some(id) = serial.strip_prefix("bluetoothLe:") {
+            *self = Self::Ble {
+                peripheral_id: id.to_owned(),
+                address: None,
+                name: None,
+                service_uuid: None,
+                characteristic_uuid: None,
+            };
         }
     }
 }
@@ -168,6 +249,37 @@ impl Printer {
                     serial.as_ref().is_some_and(|s| !text_ok(s, 256))
                 {
                     return Err(AgentError::new("INVALID_CONFIG", "Invalid USB profile"));
+                }
+            }
+            Connection::BluetoothClassic { address, device_path, name } => {
+                if
+                    device_path.trim().is_empty() ||
+                    !text_ok(device_path, 256) ||
+                    !text_ok(address, 128) ||
+                    name.as_ref().is_some_and(|n| !text_ok(n, 128))
+                {
+                    return Err(AgentError::new(
+                        "INVALID_CONFIG",
+                        "Invalid Bluetooth Classic profile (device path or address is invalid)",
+                    ));
+                }
+            }
+            Connection::Ble { peripheral_id, address, name, service_uuid, characteristic_uuid } => {
+                let optional_ok = |v: &Option<String>, max: usize| {
+                    v.as_ref().map_or(true, |s| !s.trim().is_empty() && text_ok(s, max))
+                };
+                if
+                    peripheral_id.trim().is_empty() ||
+                    !text_ok(peripheral_id, 512) ||
+                    !optional_ok(address, 128) ||
+                    !optional_ok(name, 128) ||
+                    !optional_ok(service_uuid, 64) ||
+                    !optional_ok(characteristic_uuid, 64)
+                {
+                    return Err(AgentError::new(
+                        "INVALID_CONFIG",
+                        "Invalid Bluetooth LE profile (peripheral identifier is invalid)",
+                    ));
                 }
             }
         }
@@ -294,8 +406,20 @@ mod compatibility_tests {
             alternate: 0,
         };
         let lan = Connection::Network { host: "192.168.1.50".into(), port: 9100 };
+        let classic = Connection::BluetoothClassic {
+            address: "AA:BB:CC:DD:EE:FF".into(),
+            name: None,
+            device_path: "COM5".into(),
+        };
+        let ble = Connection::Ble {
+            peripheral_id: "id-1".into(),
+            address: Some("AA:BB:CC:DD:EE:FF".into()),
+            name: None,
+            service_uuid: None,
+            characteristic_uuid: None,
+        };
         for (connection, expected) in
-            [(&spooler, "usb"), (&direct_usb, "usb"), (&lan, "network")]
+            [(&spooler, "usb"), (&direct_usb, "usb"), (&lan, "network"), (&classic, "usb"), (&ble, "usb")]
         {
             let value = connection.api_value();
             assert_eq!(value["type"], expected, "unexpected wire type for {connection:?}");
@@ -304,6 +428,55 @@ mod compatibility_tests {
         assert_eq!(spooler.kind(), "spooler");
         assert_eq!(direct_usb.kind(), "usb");
         assert_eq!(lan.kind(), "network");
+        assert_eq!(classic.kind(), "bluetoothClassic");
+        assert_eq!(ble.kind(), "bluetoothLe");
+        // Compat descriptors round-trip back to the real Bluetooth transports.
+        let mut restored_classic = profile(serde_json::from_value(classic.api_value()).unwrap());
+        restored_classic.connection.normalize_api_compat();
+        assert!(matches!(
+            restored_classic.connection,
+            Connection::BluetoothClassic { ref device_path, .. } if device_path == "COM5"
+        ));
+        let mut restored_ble = profile(serde_json::from_value(ble.api_value()).unwrap());
+        restored_ble.connection.normalize_api_compat();
+        assert!(matches!(
+            restored_ble.connection,
+            Connection::Ble { ref peripheral_id, .. } if peripheral_id == "id-1"
+        ));
+    }
+
+    #[test]
+    fn bluetooth_variants_serialize_with_camel_case_tags() {
+        // `rename_all = "lowercase"` on the enum would otherwise emit "bluetoothclassic"
+        // and "ble", which neither the SDK schemas nor check_connection_tag accept.
+        let classic = Connection::BluetoothClassic {
+            address: "AA:BB:CC:DD:EE:FF".into(),
+            name: None,
+            device_path: "COM5".into(),
+        };
+        let ble = Connection::Ble {
+            peripheral_id: "id-1".into(),
+            address: None,
+            name: None,
+            service_uuid: None,
+            characteristic_uuid: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&classic).unwrap()["type"],
+            "bluetoothClassic"
+        );
+        assert_eq!(serde_json::to_value(&ble).unwrap()["type"], "bluetoothLe");
+        // Round-trip through the exact tags the SDK sends.
+        let restored: Connection = serde_json::from_value(serde_json::json!({
+            "type": "bluetoothLe", "peripheralId": "id-9"
+        }))
+        .unwrap();
+        assert!(matches!(restored, Connection::Ble { .. }));
+        let restored: Connection = serde_json::from_value(serde_json::json!({
+            "type": "bluetoothClassic", "address": "AA:BB", "devicePath": "COM3"
+        }))
+        .unwrap();
+        assert!(matches!(restored, Connection::BluetoothClassic { .. }));
     }
 
     #[test]
@@ -323,7 +496,7 @@ mod compatibility_tests {
             );
             assert!(error.message.starts_with("Unsupported printer connection type:"));
         }
-        for ok in ["network", "usb", "spooler"] {
+        for ok in ["network", "usb", "spooler", "bluetoothClassic", "bluetoothLe"] {
             check_connection_tag(&serde_json::json!({ "type": ok })).unwrap();
         }
     }
@@ -399,11 +572,23 @@ impl HardwareTransport {
     fn send_connection(connection: &Connection, bytes: &[u8], force_raw: bool) -> Result<()> {
         match connection {
             Connection::Network { host, port } => network::send(host, *port, bytes),
-            Connection::Spooler { queue_name } => spooler::send_with_options(queue_name, bytes, force_raw),
+            Connection::Spooler { queue_name } => spooler::send_with_options(queue_name, bytes, force_raw).map(|_| ()),
             Connection::Usb { .. } => Err(AgentError::new(
                 "INVALID_CONFIG",
                 "A USB connection cannot be used as a USB fallback target",
             )),
+            Connection::BluetoothClassic { device_path, .. } => {
+                crate::bluetooth::classic::send(device_path, bytes)
+            }
+            Connection::Ble { peripheral_id, address, service_uuid, characteristic_uuid, .. } => {
+                crate::bluetooth::ble::send(
+                    peripheral_id,
+                    address.as_deref(),
+                    service_uuid.as_deref(),
+                    characteristic_uuid.as_deref(),
+                    bytes,
+                )
+            }
         }
     }
 
@@ -548,7 +733,7 @@ impl HardwareTransport {
         match route {
             Connection::Network { host, port } => network::send(host, *port, bytes),
             Connection::Spooler { queue_name } => {
-                spooler::send_with_options(queue_name, bytes, printer.force_raw)
+                spooler::send_with_options(queue_name, bytes, printer.force_raw).map(|_| ())
             },
             Connection::Usb { .. } => {
                 #[cfg(feature = "libusb")]
@@ -575,6 +760,18 @@ impl HardwareTransport {
                         prior_copies_sent,
                     ).map(|_| ())
                 }
+            }
+            Connection::BluetoothClassic { device_path, .. } => {
+                crate::bluetooth::classic::send(device_path, bytes)
+            }
+            Connection::Ble { peripheral_id, address, service_uuid, characteristic_uuid, .. } => {
+                crate::bluetooth::ble::send(
+                    peripheral_id,
+                    address.as_deref(),
+                    service_uuid.as_deref(),
+                    characteristic_uuid.as_deref(),
+                    bytes,
+                )
             }
         }
     }
@@ -615,6 +812,10 @@ fn connection_log_label(connection: &Connection) -> String {
         Connection::Spooler { queue_name } => format!("spooler:{queue_name}"),
         Connection::Network { host, port } => format!("network:{host}:{port}"),
         Connection::Usb { .. } => "usb:<invalid-fallback>".into(),
+        Connection::BluetoothClassic { device_path, .. } => {
+            format!("bluetoothClassic:{device_path}")
+        }
+        Connection::Ble { peripheral_id, .. } => format!("bluetoothLe:{peripheral_id}"),
     }
 }
 
@@ -703,6 +904,36 @@ impl Transport for HardwareTransport {
                         "USB profile is saved but this build has no libusb transport"
                     );
                     "unknown".into()
+                }
+            }
+            Connection::BluetoothClassic { device_path, .. } => {
+                if !cfg!(feature = "bluetooth") {
+                    tracing::warn!(
+                        target: "bluetooth",
+                        event = "BLUETOOTH_FEATURE_DISABLED",
+                        printer_id = %p.id,
+                        "Bluetooth Classic profile is saved but this build has no Bluetooth transport"
+                    );
+                    "unknown".into()
+                } else if crate::bluetooth::classic::present(device_path) {
+                    "online".into()
+                } else {
+                    "offline".into()
+                }
+            }
+            Connection::Ble { peripheral_id, address, .. } => {
+                if !cfg!(feature = "bluetooth") {
+                    tracing::warn!(
+                        target: "bluetooth",
+                        event = "BLUETOOTH_FEATURE_DISABLED",
+                        printer_id = %p.id,
+                        "Bluetooth LE profile is saved but this build has no Bluetooth transport"
+                    );
+                    "unknown".into()
+                } else if crate::bluetooth::ble::present(peripheral_id, address.as_deref()) {
+                    "online".into()
+                } else {
+                    "offline".into()
                 }
             }
         }
@@ -826,8 +1057,8 @@ mod usb_transport_tests {
             &profile,
             b"receipt",
             3,
-            |_, _| Ok(usb.clone()),
-            |profile, route, bytes, prior_copies| {
+            |_: &Printer, _: &[u8]| Ok(usb.clone()),
+            |profile: &Printer, route: &Connection, _bytes: &[u8], prior_copies: u8| -> Result<()> {
                 assert_eq!(route, &usb);
                 later_attempts += 1;
                 HardwareTransport::send_usb_failure_with(

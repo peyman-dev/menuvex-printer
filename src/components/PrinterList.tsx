@@ -8,8 +8,10 @@ interface Props {
   disabled: boolean;
   run: (action: () => Promise<void>) => void;
   save: (c: Config) => Promise<void>;
+  /** Optional deep-link into the Printer Details page (Universal Platform UI). */
+  onOpenDetails?: (printerId: string) => void;
 }
-export function PrinterList({ printers, config, disabled, run, save }: Props) {
+export function PrinterList({ printers, config, disabled, run, save, onOpenDetails }: Props) {
   const [devices, setDevices] = useState<UsbDevice[]>([]);
   const [network, setNetwork] = useState<{ host: string; port: number }[] | null>(null);
   const [queues, setQueues] = useState<{ queueName: string }[] | null>(null);
@@ -122,6 +124,7 @@ export function PrinterList({ printers, config, disabled, run, save }: Props) {
                 if (s !== 'online') throw new Error(`وضعیت اتصال: ${s}`);
               })
             }
+            onDetails={onOpenDetails ? () => onOpenDetails(p.id) : undefined}
             onEdit={() => {
               // Use the local stored profile (which keeps `type: spooler`) rather than the
               // compatibility-shaped `printers.list` response sent to older frontends.
