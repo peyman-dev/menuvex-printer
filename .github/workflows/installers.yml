@@ -97,8 +97,30 @@ jobs:
           exit $status
       - name: Prepare installer-only downloads and SHA256 checksums
         run: node scripts/collect-installers.mjs ${{ matrix.target }}
-      - name: Attach installers to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/release-build-') || inputs.release_tag != ''
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MenuVex-Installer-${{ matrix.label }}
+          path: dist/installers/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 14
+      - name: Preserve resolved dependency lock for release review
+        uses: actions/upload-artifact@v4
+        with:
+          name: Build-Lock-${{ matrix.label }}
+          path: src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 14
+  release:
+    needs: native
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/release-build-') || inputs.release_tag != ''
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: MenuVex-Installer-*
+          path: dist/installers
+      - name: Create GitHub Release with all installers
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -115,20 +137,24 @@ jobs:
             fi
           fi
           REPO="${{ github.repository }}"
-          if ! gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$REPO" --target "${{ github.sha }}" --title "$TAG" --generate-notes
+          mapfile -t FILES < <(find dist/installers -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' \))
+          if [ "${#FILES[@]}" -eq 0 ]; then
+            echo "::error::No installer files were downloaded; refusing to create an empty release"
+            exit 1
           fi
-          find "dist/installers/${{ matrix.target }}" -type f -exec gh release upload --clobber --repo "$REPO" "$TAG" {} +
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MenuVex-Installer-${{ matrix.label }}
-          path: dist/installers/${{ matrix.target }}/
-          if-no-files-found: error
-          retention-days: 14
-      - name: Preserve resolved dependency lock for release review
-        uses: actions/upload-artifact@v4
-        with:
-          name: Build-Lock-${{ matrix.label }}
-          path: src-tauri/Cargo.lock
-          if-no-files-found: error
-          retention-days: 14
+          printf '%s\n' "${FILES[@]}" | sed 's/^/installer: /'
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            echo "::error::Release $TAG already exists. This repository publishes immutable releases, so assets cannot be added afterwards. Delete the release and the tag, then re-run."
+            exit 1
+          fi
+          # Create the release as a draft with every installer attached, then publish it.
+          # Immutable releases lock their assets at publication, so all assets must be
+          # present in the single creation step.
+          if ! OUT=$(gh release create "$TAG" --repo "$REPO" --target "${{ github.sha }}" --title "$TAG" --generate-notes --draft "${FILES[@]}" 2>&1); then
+            echo "::error::gh release create failed: ${OUT//$'\n'/ | }"
+            exit 1
+          fi
+          if ! OUT=$(gh release edit "$TAG" --repo "$REPO" --draft=false 2>&1); then
+            echo "::error::gh release publish failed: ${OUT//$'\n'/ | }"
+            exit 1
+          fi
