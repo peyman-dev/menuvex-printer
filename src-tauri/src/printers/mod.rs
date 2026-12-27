@@ -36,6 +36,7 @@ pub enum Connection {
     /// Bluetooth Classic SPP printer. `device_path` is the OS-paired serial port the OS
     /// created for this device (Windows virtual COM, Linux /dev/rfcommN, macOS /dev/cu.*);
     /// `address` is the Bluetooth MAC when known, else the device path itself.
+    #[serde(rename = "bluetoothClassic")]
     BluetoothClassic {
         address: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -45,6 +46,7 @@ pub enum Connection {
     },
     /// Bluetooth Low Energy printer. `peripheral_id` is the btleplug platform identifier
     /// used to reconnect; `address` (MAC) is kept when the platform exposes it.
+    #[serde(rename = "bluetoothLe")]
     Ble {
         #[serde(rename = "peripheralId")]
         peripheral_id: String,
@@ -441,6 +443,40 @@ mod compatibility_tests {
             restored_ble.connection,
             Connection::Ble { ref peripheral_id, .. } if peripheral_id == "id-1"
         ));
+    }
+
+    #[test]
+    fn bluetooth_variants_serialize_with_camel_case_tags() {
+        // `rename_all = "lowercase"` on the enum would otherwise emit "bluetoothclassic"
+        // and "ble", which neither the SDK schemas nor check_connection_tag accept.
+        let classic = Connection::BluetoothClassic {
+            address: "AA:BB:CC:DD:EE:FF".into(),
+            name: None,
+            device_path: "COM5".into(),
+        };
+        let ble = Connection::Ble {
+            peripheral_id: "id-1".into(),
+            address: None,
+            name: None,
+            service_uuid: None,
+            characteristic_uuid: None,
+        };
+        assert_eq!(
+            serde_json::to_value(&classic).unwrap()["type"],
+            "bluetoothClassic"
+        );
+        assert_eq!(serde_json::to_value(&ble).unwrap()["type"], "bluetoothLe");
+        // Round-trip through the exact tags the SDK sends.
+        let restored: Connection = serde_json::from_value(serde_json::json!({
+            "type": "bluetoothLe", "peripheralId": "id-9"
+        }))
+        .unwrap();
+        assert!(matches!(restored, Connection::Ble { .. }));
+        let restored: Connection = serde_json::from_value(serde_json::json!({
+            "type": "bluetoothClassic", "address": "AA:BB", "devicePath": "COM3"
+        }))
+        .unwrap();
+        assert!(matches!(restored, Connection::BluetoothClassic { .. }));
     }
 
     #[test]
