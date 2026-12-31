@@ -254,7 +254,9 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+// sysfs directory names contain ':' (e.g. "1-2:1.0"), which are illegal in Windows
+// filenames — and sysfs itself is Linux-only, so these tests run on Linux/macOS.
+#[cfg(all(test, not(target_os = "windows")))]
 mod sysfs_tests {
     use super::*;
     use std::fs;
