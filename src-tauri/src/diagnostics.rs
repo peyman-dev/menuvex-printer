@@ -280,7 +280,7 @@ mod tests {
         let mut statuses = HashMap::new();
         statuses.insert("p1".to_string(), "offline".to_string());
         let jobs = vec![failed_job(AgentError::retry("NETWORK_TIMEOUT"))];
-        let issues = collect(&printers, &statuses, &jobs, true);
+        let issues = collect(&printers, &statuses, &jobs, true, true);
         assert!(issues.iter().any(|i| i.code == "PRINTER_OFFLINE" && i.printer_id.as_deref() == Some("p1")));
         assert!(issues.iter().any(|i| i.code == "CONNECTION_TIMEOUT"));
         assert!(issues.iter().all(|i| !i.action.is_empty()));
@@ -290,7 +290,7 @@ mod tests {
     fn uncertain_outcomes_are_never_suggested_for_retry() {
         let printers = vec![test_printer()];
         let jobs = vec![failed_job(AgentError::uncertain())];
-        let issues = collect(&printers, &HashMap::new(), &jobs, true);
+        let issues = collect(&printers, &HashMap::new(), &jobs, true, true);
         let issue = issues.iter().find(|i| i.code == "PRINT_OUTCOME_UNKNOWN").unwrap();
         assert!(issue.action.contains("will not retry"));
     }
@@ -347,6 +347,6 @@ mod tests {
         let printers = vec![test_printer()];
         let mut statuses = HashMap::new();
         statuses.insert("p1".to_string(), "online".to_string());
-        assert!(collect(&printers, &statuses, &[], true).is_empty());
+        assert!(collect(&printers, &statuses, &[], true, true).is_empty());
     }
 }
