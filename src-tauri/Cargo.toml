@@ -1,6 +1,6 @@
 [package]
 name = "menuvex-printer-agent"
-version = "2.0.1"
+version = "2.0.5"
 edition = "2021"
 rust-version = "1.85"
 
@@ -13,12 +13,25 @@ path = "src/main.rs"
 required-features = ["desktop"]
 
 [features]
-# Preserve the desktop app's existing default transports while keeping direct USB opt-in.
-default = ["desktop"]
-desktop = ["dep:tauri", "dep:tauri-build", "dep:tauri-plugin-autostart", "dep:tauri-plugin-single-instance"]
+# v2.0.5: production desktop builds ALWAYS include the direct USB (libusb) and Bluetooth
+# transports. Shipping a build without them is exactly what produced the customer-facing
+# "LIBUSB_FEATURE_DISABLED: Direct USB support is disabled in this build" error, so they are
+# part of `default` now — a plain `tauri build` can no longer silently omit them. CI verifies
+# this at runtime via `menuvex-printer-agent --capabilities`. Feature-less builds remain
+# possible for unit tests / minimal library use with `--no-default-features`.
+default = ["desktop", "libusb", "bluetooth"]
+desktop = [
+    "dep:tauri",
+    "dep:tauri-build",
+    "dep:tauri-plugin-autostart",
+    "dep:tauri-plugin-single-instance",
+    "dep:tauri-plugin-clipboard-manager",
+]
+# Direct USB Printer Class transport (rusb). `vendored` builds libusb from source so no
+# system libusb-1.0 is required at compile time on Windows/macOS/Linux CI runners.
 libusb = ["dep:rusb"]
-# Bluetooth Classic (SPP serial ports) + Bluetooth LE (btleplug/GATT). Opt-in like libusb so
-# builds without a Bluetooth stack still compile; see docs/universal-platform.md.
+# Bluetooth Classic (SPP serial ports) + Bluetooth LE (btleplug/GATT); see
+# docs/universal-platform.md. Part of the default desktop build since v2.0.5.
 bluetooth = ["dep:btleplug", "dep:serialport"]
 
 [build-dependencies]
@@ -28,6 +41,7 @@ tauri-build = { version = "2", features = [], optional = true }
 tauri = { version = "2", features = ["tray-icon"], optional = true }
 tauri-plugin-autostart = { version = "2", optional = true }
 tauri-plugin-single-instance = { version = "2", optional = true }
+tauri-plugin-clipboard-manager = { version = "2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "macros"] }

@@ -1,0 +1,17 @@
+# MenuVex Printer Agent — USB receipt-printer access for the logged-in desktop user.
+#
+# Installed by the .deb package to /etc/udev/rules.d/. The rule grants the local login
+# session (TAG+="uaccess") read/write access to USB devices from the main thermal-POS
+# printer vendors, so the agent can open them directly (libusb) without root and without
+# replacing the vendor driver. For printers of other vendors an administrator can add a
+# per-device rule the same way (see scripts/linux-usb-permissions.sh in the source tree):
+#   sudo linux-usb-permissions.sh <VID> <PID>
+#
+# BIXOLON (incl. SRP-350plusIII used by the Q4OS 6.10 / OKPOS K-9000 deployment)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1504", TAG+="uaccess", MODE="0664", GROUP="lp"
+# EPSON (TM series)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="04b8", TAG+="uaccess", MODE="0664", GROUP="lp"
+# STAR MICRONICS (TSP100/mPOP series)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="0519", TAG+="uaccess", MODE="0664", GROUP="lp"
+# CITIZEN (CT-S series)
+SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{idVendor}=="1d90", TAG+="uaccess", MODE="0664", GROUP="lp"

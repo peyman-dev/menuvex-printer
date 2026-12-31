@@ -65,7 +65,7 @@ Section "Install"
  CreateShortcut "$SMPROGRAMS\MenuVex Printer Agent Legacy\MenuVex Printer Agent Legacy.lnk" "$INSTDIR\menuvex-printer-legacy.exe"
  CreateShortcut "$SMPROGRAMS\MenuVex Printer Agent Legacy\Uninstall.lnk" "$INSTDIR\Uninstall.exe"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "DisplayName" "MenuVex Printer Agent Legacy"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "DisplayVersion" "1.0.0"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "DisplayVersion" "2.0.5"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "UninstallString" '"$INSTDIR\Uninstall.exe"'
  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "NoModify" 1
  WriteRegDWORD HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\MenuVexPrinterLegacy" "NoRepair" 1

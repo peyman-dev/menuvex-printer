@@ -2,15 +2,9 @@ import { useMemo, useState } from 'react';
 import type { Printer, PrintJob } from '../../sdk/src/types';
 import { api, errorText } from '../lib/agent';
 import { isUncertainJob } from '../lib/devices';
+import { describeAgentError } from '../i18n/errors';
+import { useI18n } from '../i18n';
 import { Alert, EmptyState, Icon, PageHead } from '../components/ds';
-
-const JOB_LABEL: Record<PrintJob['status'], string> = {
-  queued: 'در صف',
-  printing: 'در حال ارسال',
-  completed: 'ارسال شد',
-  failed: 'ناموفق',
-  cancelled: 'لغوشده',
-};
 
 type Filter = 'all' | 'pending' | 'completed' | 'failed' | 'cancelled';
 
@@ -31,6 +25,7 @@ export function QueuePage({
   refresh: () => Promise<void>;
   onOpenPrinter: (printerId: string) => void;
 }) {
+  const { t, locale, formatNumber, formatDateTime } = useI18n();
   const [filter, setFilter] = useState<Filter>('all');
   const [notice, setNotice] = useState('');
 
@@ -55,40 +50,40 @@ export function QueuePage({
   });
 
   const chips: [Filter, string][] = [
-    ['all', 'همه'],
-    ['pending', 'در انتظار'],
-    ['completed', 'ارسال‌شده'],
-    ['failed', 'ناموفق'],
-    ['cancelled', 'لغوشده'],
+    ['all', t('queue.all')],
+    ['pending', t('queue.pending')],
+    ['completed', t('queue.completedFilter')],
+    ['failed', t('queue.failedFilter')],
+    ['cancelled', t('queue.cancelledFilter')],
   ];
 
   return (
     <div className="page-enter">
       <PageHead
-        eyebrow="PRINT QUEUE"
-        title="صف چاپ"
-        sub="۵۰۰ چاپ اخیر. «ارسال شد» یعنی داده به مسیر چاپ تحویل داده شده، نه تأیید چاپ فیزیکی. چاپ‌های ناموفقِ بدون نتیجهٔ نامشخص را می‌توانید دوباره در صف بگذارید."
+        eyebrow={t('nav.queue')}
+        title={t('queue.title')}
+        sub={t('queue.sub')}
         actions={
           <>
-            <button className="btn btn-secondary btn-sm" disabled={!desktop || busy} onClick={() => run(refresh)}>
-              <Icon name="refresh" size={15} /> به‌روزرسانی
+            <button
+              className="btn btn-secondary btn-sm"
+              disabled={!desktop || busy}
+              onClick={() => run(refresh)}
+            >
+              <Icon name="refresh" size={15} /> {t('queue.refresh')}
             </button>
             <button
               className="btn btn-danger btn-sm"
               disabled={!desktop || busy || jobs.length === 0}
               onClick={() => {
-                if (
-                  confirm(
-                    'صف چاپ خالی شود؟ jobهای در انتظار لغو و تاریخچه حذف می‌شود. job در حال چاپ دست نمی‌خورد و شناسه‌های حذف‌شده در صورت ارسال دوباره، دوباره چاپ می‌شوند.',
-                  )
-                )
+                if (confirm(t('queue.clearConfirm')))
                   run(async () => {
                     await api.clearQueue();
                     await refresh();
                   });
               }}
             >
-              پاک‌سازی صف
+              {t('queue.clear')}
             </button>
           </>
         }
@@ -100,57 +95,72 @@ export function QueuePage({
         </Alert>
       )}
 
-      <div className="filter-row" role="tablist" aria-label="فیلتر وضعیت چاپ">
+      <div className="filter-row" role="tablist" aria-label={t('queue.filterLabel')}>
         {chips.map(([key, label]) => (
           <button
             key={key}
             className={`filter-chip${filter === key ? ' active' : ''}`}
             onClick={() => setFilter(key)}
           >
-            {label} ({counts[key].toLocaleString('fa-IR')})
+            {label} ({formatNumber(counts[key])})
           </button>
         ))}
       </div>
 
       {visible.length === 0 ? (
-        <EmptyState icon="queue" title={jobs.length === 0 ? 'هنوز چاپی ثبت نشده است' : 'چاپی با این وضعیت وجود ندارد'}>
-          درخواست‌های چاپ و نتیجهٔ ارسال آن‌ها اینجا نمایش داده می‌شود.
+        <EmptyState
+          icon="queue"
+          title={jobs.length === 0 ? t('queue.emptyTitle') : t('queue.emptyFiltered')}
+        >
+          {t('queue.emptyBody')}
         </EmptyState>
       ) : (
         <div className="table-wrap">
           <table>
             <thead>
               <tr>
-                <th>شناسه</th>
-                <th>پرینتر</th>
-                <th>وضعیت</th>
-                <th>تلاش</th>
-                <th>عملیات</th>
+                <th>{t('queue.tableId')}</th>
+                <th>{t('queue.tablePrinter')}</th>
+                <th>{t('queue.tableStatus')}</th>
+                <th>{t('queue.tableAttempts')}</th>
+                <th>{t('queue.tableActions')}</th>
               </tr>
             </thead>
             <tbody>
               {visible.map((j) => {
                 const uncertain = isUncertainJob(j);
                 const canRetry = j.status === 'failed' && !uncertain;
+                const described = j.error ? describeAgentError(j.error, t, locale) : null;
+                const printerName =
+                  printers.find((p) => p.id === j.printerId)?.name ?? j.printerId;
                 return (
                   <tr key={j.jobId}>
                     <td>
                       <span className="mono">{j.jobId}</span>
-                      <small>{new Date(j.createdAt * 1000).toLocaleString('fa-IR')}</small>
-                      {j.error && (
+                      <small>{formatDateTime(j.createdAt * 1000)}</small>
+                      {described && (
                         <small className="error-text">
-                          {j.error.code} — {j.error.message}
-                          {j.error.actionRequired ? ` · ${j.error.actionRequired}` : ''}
+                          {described.title}
+                          {j.error?.actionRequired ? ` · ${j.error.actionRequired}` : ''}
+                          {described.technical && (
+                            <details>
+                              <summary>{t('app.technicalDetails')}</summary>
+                              <span className="mono-ltr" dir="ltr">
+                                {described.technical}
+                              </span>
+                            </details>
+                          )}
                         </small>
                       )}
-                      {uncertain && (
-                        <small>نتیجه نامشخص است: قبل از چاپ مجدد رسیدن برگه را بررسی کنید و با شناسهٔ جدید ارسال کنید.</small>
-                      )}
+                      {uncertain && <small>{t('queue.uncertainNote')}</small>}
                     </td>
                     <td>
                       {printers.some((p) => p.id === j.printerId) ? (
-                        <button className="btn btn-ghost btn-sm" onClick={() => onOpenPrinter(j.printerId)}>
-                          {printers.find((p) => p.id === j.printerId)?.name ?? j.printerId}
+                        <button
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => onOpenPrinter(j.printerId)}
+                        >
+                          {printerName}
                         </button>
                       ) : (
                         j.printerId
@@ -160,10 +170,10 @@ export function QueuePage({
                       <span
                         className={`tag ${j.status === 'completed' ? 'online' : j.status === 'failed' ? 'offline' : ''}`}
                       >
-                        {JOB_LABEL[j.status]}
+                        {t(`job.${j.status}`)}
                       </span>
                     </td>
-                    <td>{j.attempts.toLocaleString('fa-IR')}</td>
+                    <td>{formatNumber(j.attempts)}</td>
                     <td>
                       <div className="row-actions">
                         {j.status === 'queued' && (
@@ -172,7 +182,7 @@ export function QueuePage({
                             disabled={busy}
                             onClick={() => run(async () => void (await api.cancel(j.jobId)))}
                           >
-                            لغو
+                            {t('queue.cancel')}
                           </button>
                         )}
                         {canRetry && (
@@ -183,14 +193,14 @@ export function QueuePage({
                               run(async () => {
                                 try {
                                   await api.retryJob(j.jobId);
-                                  setNotice(`چاپ ${j.jobId} دوباره در صف قرار گرفت.`);
+                                  setNotice(t('queue.retried', { jobId: j.jobId }));
                                 } catch (e) {
                                   setNotice(errorText(e));
                                 }
                               })
                             }
                           >
-                            <Icon name="refresh" size={14} /> تلاش دوباره
+                            <Icon name="refresh" size={14} /> {t('queue.retry')}
                           </button>
                         )}
                       </div>

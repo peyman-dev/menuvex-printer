@@ -26,14 +26,25 @@ impl Drop for Secret {
 }
 impl Secret {
     pub fn load() -> Result<Self> {
+        Ok(Self::load_with_status()?.0)
+    }
+    /// Load the persisted pairing key, creating it on first use.
+    ///
+    /// Returns `(secret, generated_new)`. The flag lets the desktop shell copy a *freshly
+    /// generated* key to the clipboard exactly once (v2.0.5 home-screen pairing flow) without
+    /// ever regenerating — and therefore invalidating — an existing valid key on later
+    /// launches. An existing key is always reused as-is.
+    pub fn load_with_status() -> Result<(Self, bool)> {
         let entry = keyring::Entry
             ::new("ir.menuvex.printer", "pairing-v1")
             .map_err(|_| storage_error())?;
+        let mut generated_new = false;
         let mut encoded = match entry.get_password() {
             Ok(s) => s,
             Err(keyring::Error::NoEntry) => {
                 let s = random_secret();
                 entry.set_password(&s).map_err(|_| storage_error())?;
+                generated_new = true;
                 s
             }
             Err(_) => {
@@ -45,7 +56,7 @@ impl Secret {
         if key.len() != 32 {
             return Err(storage_error());
         }
-        Ok(Self { key })
+        Ok((Self { key }, generated_new))
     }
     pub fn reveal(&self) -> String {
         STANDARD.encode(&self.key)

@@ -17,13 +17,19 @@ use crate::{
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticIssue {
-    /// Stable machine code (same family as `AgentError` codes).
+    /// Stable machine code (same family as `AgentError` codes). The desktop UI localizes
+    /// title/detail/action from this code (see `src/i18n`), so these English fields are the
+    /// *technical* description shown expanded under "details" — never the primary text.
     pub code: String,
     pub severity: String,
     pub printer_id: Option<String>,
     pub title: String,
     pub detail: String,
     pub action: String,
+    /// Optional extra technical context (raw error code/message from the failing job) kept
+    /// out of the human-facing detail so the UI can show it only in the details section.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub technical_detail: Option<String>,
 }
 
 impl DiagnosticIssue {
@@ -42,7 +48,13 @@ impl DiagnosticIssue {
             title,
             detail,
             action,
+            technical_detail: None,
         }
+    }
+
+    fn with_technical(mut self, technical_detail: String) -> Self {
+        self.technical_detail = Some(technical_detail);
+        self
     }
 }
 
@@ -68,13 +80,15 @@ fn offline_action(printer: &Printer) -> &'static str {
     }
 }
 
-/// Collect diagnostics from one snapshot. `bluetooth_compiled_in` mirrors the `bluetooth`
-/// Cargo feature so a build without Bluetooth support says so instead of silently failing.
+/// Collect diagnostics from one snapshot. `bluetooth_compiled_in` / `usb_compiled_in` mirror
+/// the Cargo features so a build without those transports says so (with the exact feature
+/// name) instead of silently failing printers of that kind.
 pub fn collect(
     printers: &[Printer],
     statuses: &HashMap<String, String>,
     jobs: &[Job],
     bluetooth_compiled_in: bool,
+    usb_compiled_in: bool,
 ) -> Vec<DiagnosticIssue> {
     let mut issues = Vec::new();
 
@@ -109,6 +123,17 @@ pub fn collect(
                 "Open the printer details for the latest error code, fix the cause, then re-check.".into(),
             )),
             _ => {}
+        }
+
+        if !usb_compiled_in && matches!(printer.connection, Connection::Usb { .. }) {
+            issues.push(DiagnosticIssue::new(
+                "LIBUSB_FEATURE_DISABLED",
+                "error",
+                Some(printer.id.clone()),
+                "This build has no direct USB transport".into(),
+                "The printer profile uses direct USB, but this agent build was compiled without the `libusb` feature, so bytes cannot be sent to the device. Detection may still work via the OS USB listing on Linux.".into(),
+                "Install a v2.0.5 build compiled with `--features libusb` (the default since 2.0.5), or use the installed OS print queue / a network printer for this device instead.".into(),
+            ));
         }
 
         if !bluetooth_compiled_in
@@ -196,14 +221,20 @@ pub fn collect(
                 ),
             ),
         };
-        issues.push(DiagnosticIssue::new(
-            code,
-            "error",
-            Some(printer_id.to_string()),
-            format!("Last job to {name} failed"),
-            format!("Job {}: {} — {}", job.job_id, error.code, error.message),
-            action,
-        ));
+        issues.push(
+            DiagnosticIssue::new(
+                code,
+                "error",
+                Some(printer_id.to_string()),
+                format!("Last job to {name} failed"),
+                format!("Job {}: {} — {}", job.job_id, error.code, error.message),
+                action,
+            )
+            .with_technical(format!(
+                "job={} error_code={} retryable={} uncertain={} message={}",
+                job.job_id, error.code, error.retryable, error.uncertain, error.message
+            )),
+        );
     }
 
     issues
@@ -262,6 +293,53 @@ mod tests {
         let issues = collect(&printers, &HashMap::new(), &jobs, true);
         let issue = issues.iter().find(|i| i.code == "PRINT_OUTCOME_UNKNOWN").unwrap();
         assert!(issue.action.contains("will not retry"));
+    }
+
+    #[test]
+    fn usb_profile_in_a_build_without_libusb_is_reported_with_the_exact_feature() {
+        let mut printer = test_printer();
+        printer.connection = Connection::Usb {
+            vendor_id: 0x1504,
+            product_id: 6,
+            serial: None,
+            bus: 1,
+            ports: vec![2],
+            interface: 0,
+            endpoint: 1,
+            alternate: 0,
+        };
+        let mut statuses = HashMap::new();
+        statuses.insert("p1".to_string(), "unknown".to_string());
+        let issues = collect(&[printer], &statuses, &[], true, false);
+        let issue = issues
+            .iter()
+            .find(|i| i.code == "LIBUSB_FEATURE_DISABLED")
+            .expect("missing libusb must be reported, not hidden");
+        assert!(issue.action.contains("--features libusb"));
+        // The same profile in a libusb build (v2.0.5 default) gets no such issue.
+        let issues = collect(
+            &[test_printer_with_usb()],
+            &statuses,
+            &[],
+            true,
+            true,
+        );
+        assert!(!issues.iter().any(|i| i.code == "LIBUSB_FEATURE_DISABLED"));
+    }
+
+    fn test_printer_with_usb() -> Printer {
+        let mut printer = test_printer();
+        printer.connection = Connection::Usb {
+            vendor_id: 0x1504,
+            product_id: 6,
+            serial: None,
+            bus: 1,
+            ports: vec![2],
+            interface: 0,
+            endpoint: 1,
+            alternate: 0,
+        };
+        printer
     }
 
     #[test]

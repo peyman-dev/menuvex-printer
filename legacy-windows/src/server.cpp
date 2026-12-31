@@ -103,7 +103,7 @@ struct Server::Impl {
                 auto &s = clients.at(h);
                 send(h, {{"type", "hello"},
                          {"version", 1},
-                         {"agentVersion", "1.0.0"},
+                         {"agentVersion", "2.0.5"},
                          {"authentication", "hmac-sha256"},
                          {"nonce", s.nonce},
                          {"serverProof", secret.proof(s.nonce, s.origin, true)}});
@@ -150,11 +150,11 @@ struct Server::Impl {
     Json dispatch(const Json &r) {
         auto type = r["type"].get<std::string>();
         if (type == "ping" || type == "hello")
-            return {{"version", 1}, {"agentVersion", "1.0.0"}};
+            return {{"version", 1}, {"agentVersion", "2.0.5"}};
         if (type == "agent.status") {
             auto c = store.config();
             return {{"ready", ready.load() && worker_ok.load()},
-                    {"agentVersion", "1.0.0"},
+                    {"agentVersion", "2.0.5"},
                     {"port", c["port"]},
                     {"routes", c["routes"]},
                     {"serverError", worker_ok.load()
@@ -270,7 +270,7 @@ struct Server::Impl {
                 send(h, {{"type", "authenticated"},
                          {"version", 1},
                          {"requestId", request["requestId"]},
-                         {"agentVersion", "1.0.0"}});
+                         {"agentVersion", "2.0.5"}});
                 return;
             }
             auto value = dispatch(request);

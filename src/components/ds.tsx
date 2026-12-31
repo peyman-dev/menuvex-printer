@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { stateLabel, stateTone, type ConnectionState } from '../lib/devices';
+import { useI18n } from '../i18n';
 
 /**
  * Design System primitives (Phase 4). Small, dependency-free building blocks shared by all
@@ -239,12 +240,18 @@ export function Alert({
   children?: ReactNode;
   onClose?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div role={tone === 'error' ? 'alert' : undefined} className={`alert alert-${tone}`}>
       {title && <strong>{title}</strong>}
       {children}
       {onClose && (
-        <button type="button" className="btn btn-ghost btn-sm" onClick={onClose} aria-label="بستن">
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={onClose}
+          aria-label={t('app.closeNotice')}
+        >
           <Icon name="x" size={14} />
         </button>
       )}

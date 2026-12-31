@@ -1,5 +1,7 @@
 import type { Connection, Printer } from '../../sdk/src/types';
-import type { PrinterConfig } from './agent';
+import type { PrinterConfig, UnifiedDiscovery } from './agent';
+
+type TranslateFn = (key: string, params?: Record<string, string | number>) => string;
 
 /** Richer 8-state connection state (additive `connectionState` from newer agents). */
 export type ConnectionState =
@@ -23,7 +25,16 @@ const STATE_LABELS: Record<ConnectionState, string> = {
   reconnecting: 'در حال اتصال مجدد',
 };
 
-export function stateLabel(state: ConnectionState): string {
+/**
+ * Display label for a connection state. Pass the i18n translator to localize through the
+ * catalog (`state.<...> keys`); the Persian map remains the default for non-React callers.
+ */
+export function stateLabel(state: ConnectionState, t?: TranslateFn): string {
+  if (t) {
+    const key = `state.${state}`;
+    const localized = t(key);
+    if (localized !== key) return localized;
+  }
   return STATE_LABELS[state];
 }
 
@@ -76,11 +87,29 @@ export function effectiveKind(printer: {
   return printer.device?.connectionType ?? printer.connection.type;
 }
 
-export function kindLabel(printer: {
-  connection: Connection;
-  device?: { connectionType: string } | undefined;
-}): string {
-  return KIND_LABELS[effectiveKind(printer)] ?? effectiveKind(printer);
+export function kindLabel(
+  printer: {
+    connection: Connection;
+    device?: { connectionType: string } | undefined;
+  },
+  t?: TranslateFn,
+): string {
+  const kind = effectiveKind(printer);
+  if (t) {
+    const key = `kind.${kind}`;
+    const localized = t(key);
+    if (localized !== key) return localized;
+  }
+  return KIND_LABELS[kind] ?? kind;
+}
+
+export function kindLabelOf(kind: string, t?: TranslateFn): string {
+  if (t) {
+    const key = `kind.${kind}`;
+    const localized = t(key);
+    if (localized !== key) return localized;
+  }
+  return KIND_LABELS[kind] ?? kind;
 }
 
 /** Mirror of Rust `devices::normalize_hardware_id`: keep alphanumerics, uppercase. */
@@ -156,4 +185,226 @@ export function dedupeByKey<T>(items: T[], keyOf: (item: T) => string): T[] {
 /** An uncertain job may already have printed — it must never be auto-retried. */
 export function isUncertainJob(job: { error?: { uncertain?: boolean } | null }): boolean {
   return job.error?.uncertain === true;
+}
+
+/**
+ * Known POS-printer identification from USB VID/PID + descriptor strings.
+ *
+ * This is a *display and defaults* heuristic only: it names the device for the operator and
+ * suggests a paper width (58/80 mm) for the new profile. It never claims the printer can
+ * print — only a real test print verifies that. The mandatory deployment target is included:
+ * the BIXOLON SRP-350plusIII (VID 0x1504, 80 mm) on the Q4OS 6.10 / OKPOS K-9000 counter PC.
+ */
+export interface PrinterIdentification {
+  brand: string | null;
+  model: string | null;
+  paperMm: 58 | 80 | null;
+}
+
+export function identifyPrinter(input: {
+  vendorId?: number;
+  productId?: number;
+  manufacturer?: string | null;
+  product?: string | null;
+}): PrinterIdentification {
+  const manufacturer = input.manufacturer?.trim() || null;
+  const product = input.product?.trim() || null;
+  const text = `${manufacturer ?? ''} ${product ?? ''}`.toUpperCase();
+  const vid = input.vendorId;
+  let paperMm: 58 | 80 | null = text.includes('58MM')
+    ? 58
+    : text.includes('80MM') || text.includes('88MM')
+      ? 80
+      : null;
+
+  // BIXOLON — incl. the SRP-350plusIII validation target (80 mm).
+  if (vid === 0x1504 || text.includes('BIXOLON')) {
+    const model = text.includes('SRP-350PLUSIII')
+      ? 'SRP-350plusIII'
+      : text.includes('SRP-350')
+        ? 'SRP-350 family'
+        : (product ?? 'POS printer');
+    return { brand: 'BIXOLON', model, paperMm: paperMm ?? 80 };
+  }
+  // EPSON TM series.
+  if (vid === 0x04b8 || text.includes('EPSON')) {
+    if (paperMm === null) paperMm = text.includes('TM-M30') ? 58 : 80;
+    return { brand: 'EPSON', model: product ?? 'TM POS printer', paperMm };
+  }
+  // STAR MICRONICS.
+  if (vid === 0x0519 || text.includes('STAR')) {
+    if (paperMm === null) paperMm = text.includes('MPOP') ? 58 : 80;
+    return { brand: 'STAR', model: product ?? 'POS printer', paperMm };
+  }
+  // CITIZEN CT-S series.
+  if (vid === 0x1d90 || text.includes('CITIZEN')) {
+    return { brand: 'CITIZEN', model: product ?? 'POS printer', paperMm: paperMm ?? 80 };
+  }
+  // Generic identification from descriptor strings only.
+  return { brand: manufacturer, model: product, paperMm };
+}
+
+function brandModelTitle(ident: PrinterIdentification, fallback: string): string {
+  const { brand, model } = ident;
+  if (brand && model) {
+    return model.toUpperCase().startsWith(brand.toUpperCase())
+      ? model
+      : `${brand} ${model}`;
+  }
+  return model ?? brand ?? fallback;
+}
+
+/** One device the Home screen can connect in place, with everything the wizard needs. */
+export interface ConnectableDevice {
+  /** Hardware dedup key (same rule as configured printers). */
+  key: string;
+  /** Transport kind: usb | network | spooler | bluetoothClassic | bluetoothLe. */
+  kind: string;
+  /** Operator-facing name (identified model when known). */
+  title: string;
+  /** One-line technical summary kept LTR by the UI (VID:PID, address, queue name…). */
+  subtitle: string;
+  connection: Connection;
+  suggestedName: string;
+  paperMm: 58 | 80;
+  widthDots: number;
+  /** Already present in the local configuration (same hardware key). */
+  configured: boolean;
+  /** USB only: the device could actually be opened. Other transports report true. */
+  accessible: boolean;
+  accessErrorCode: string | null;
+  likelyPrinter: boolean;
+}
+
+/**
+ * Merge a unified discovery sweep into the Home screen's connectable list: USB first (the
+ * counter-printer case), then OS queues, LAN candidates and Bluetooth. Already-configured
+ * hardware is flagged, never duplicated; incomplete Bluetooth entries that cannot form a
+ * connection are skipped instead of offered as connectable.
+ */
+export function buildConnectableDevices(
+  disc: UnifiedDiscovery,
+  existing: PrinterConfig[],
+): ConnectableDevice[] {
+  const configured = configuredHardwareKeys(existing);
+  const out: ConnectableDevice[] = [];
+  const push = (device: ConnectableDevice) => {
+    if (!out.some((d) => d.key === device.key)) out.push(device);
+  };
+
+  for (const usb of disc.usb) {
+    const ident = identifyPrinter({
+      vendorId: usb.connection.vendorId,
+      productId: usb.connection.productId,
+      manufacturer: usb.manufacturer,
+      product: usb.product,
+    });
+    const vidPid = `${usb.connection.vendorId.toString(16).padStart(4, '0')}:${usb.connection.productId
+      .toString(16)
+      .padStart(4, '0')}`;
+    const title = brandModelTitle(ident, `USB ${vidPid}`);
+    const paperMm = ident.paperMm ?? 80;
+    push({
+      key: hardwareKey(usb.connection),
+      kind: 'usb',
+      title,
+      subtitle: `USB ${vidPid}`,
+      connection: usb.connection,
+      suggestedName: title,
+      paperMm,
+      widthDots: paperMm === 58 ? 384 : 576,
+      configured: configured.has(hardwareKey(usb.connection)),
+      accessible: usb.accessible,
+      accessErrorCode: usb.accessError?.code ?? null,
+      likelyPrinter: ident.brand !== null || ident.model !== null,
+    });
+  }
+
+  for (const queueName of disc.spoolerQueues) {
+    const connection: Connection = { type: 'spooler', queueName };
+    push({
+      key: hardwareKey(connection),
+      kind: 'spooler',
+      title: queueName,
+      subtitle: describeConnection(connection),
+      connection,
+      suggestedName: queueName,
+      paperMm: 80,
+      widthDots: 576,
+      configured: configured.has(hardwareKey(connection)),
+      accessible: true,
+      accessErrorCode: null,
+      likelyPrinter: false,
+    });
+  }
+
+  for (const found of disc.network) {
+    const connection: Connection = { type: 'network', host: found.host, port: found.port };
+    push({
+      key: hardwareKey(connection),
+      kind: 'network',
+      title: found.host,
+      subtitle: describeConnection(connection),
+      connection,
+      suggestedName: found.host,
+      paperMm: 80,
+      widthDots: 576,
+      configured: configured.has(hardwareKey(connection)),
+      accessible: true,
+      accessErrorCode: null,
+      likelyPrinter: false,
+    });
+  }
+
+  for (const bt of disc.bluetooth) {
+    if (bt.kind === 'bluetoothClassic') {
+      if (!bt.devicePath) continue;
+      const connection: Connection = {
+        type: 'bluetoothClassic',
+        address: bt.address,
+        ...(bt.name ? { name: bt.name } : {}),
+        devicePath: bt.devicePath,
+      };
+      const title = bt.name?.trim() || bt.address;
+      push({
+        key: hardwareKey(connection),
+        kind: bt.kind,
+        title,
+        subtitle: describeConnection(connection),
+        connection,
+        suggestedName: title,
+        paperMm: 80,
+        widthDots: 576,
+        configured: configured.has(hardwareKey(connection)),
+        accessible: true,
+        accessErrorCode: null,
+        likelyPrinter: bt.likelyPrinter,
+      });
+    } else if (bt.kind === 'bluetoothLe') {
+      if (!bt.peripheralId) continue;
+      const connection: Connection = {
+        type: 'bluetoothLe',
+        peripheralId: bt.peripheralId,
+        ...(bt.address ? { address: bt.address } : {}),
+        ...(bt.name ? { name: bt.name } : {}),
+      };
+      const title = bt.name?.trim() || bt.address || bt.peripheralId;
+      push({
+        key: hardwareKey(connection),
+        kind: bt.kind,
+        title,
+        subtitle: describeConnection(connection),
+        connection,
+        suggestedName: title,
+        paperMm: 80,
+        widthDots: 576,
+        configured: configured.has(hardwareKey(connection)),
+        accessible: true,
+        accessErrorCode: null,
+        likelyPrinter: bt.likelyPrinter,
+      });
+    }
+  }
+
+  return out;
 }

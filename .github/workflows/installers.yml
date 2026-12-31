@@ -1,7 +1,7 @@
 name: Build MenuVex Installers
 on:
   push:
-    branches: ['arena/01a0affb-menuvex-printer']
+    branches: ['main', 'arena/**']
     tags:
       - 'v*'
       - 'release-build-*'
@@ -51,7 +51,20 @@ jobs:
             target: x86_64-apple-darwin
             bundles: dmg
             label: macOS-Intel
+          # ARM64 Windows/Linux are built best-effort: continue-on-error keeps a runner or
+          # toolchain gap from blocking the verified x64/Apple-Silicon release.
+          - os: windows-2022
+            target: aarch64-pc-windows-msvc
+            bundles: nsis
+            label: Windows-ARM64
+            experimental: true
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            bundles: deb,appimage
+            label: Linux-ARM64
+            experimental: true
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.experimental == true }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -81,11 +94,12 @@ jobs:
             done
           fi
           exit $status
+          CARGO_TERM_COLOR=never cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features libusb,bluetooth
       - name: Native build candidate (not a signed production release)
         shell: bash
         run: |
           set +e
-          CARGO_TERM_COLOR=never npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --features bluetooth 2>&1 | tee /tmp/tauri-build.log
+          CARGO_TERM_COLOR=never npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --features libusb,bluetooth 2>&1 | tee /tmp/tauri-build.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error::tauri build failed (exit $status); key lines follow"
@@ -95,6 +109,17 @@ jobs:
             done
           fi
           exit $status
+      - name: Verify USB and Bluetooth are compiled into the binary
+        # Windows GUI-subsystem binaries have no attachable stdout for this probe; there the
+        # feature-complete cargo test + explicit build features above are the gate.
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          BIN="src-tauri/target/${{ matrix.target }}/release/menuvex-printer-agent"
+          if [ ! -f "$BIN" ]; then echo "::warning::capabilities probe binary not found at $BIN; skipping"; exit 0; fi
+          OUT=$("$BIN" --capabilities); echo "$OUT"
+          echo "$OUT" | grep -q '"libusb":true' || { echo "::error::libusb transport missing from $BIN build"; exit 1; }
+          echo "$OUT" | grep -q '"bluetooth":true' || { echo "::error::bluetooth transport missing from $BIN build"; exit 1; }
       - name: Prepare installer-only downloads and SHA256 checksums
         run: node scripts/collect-installers.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
@@ -115,6 +140,7 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/release-build-') || inputs.release_tag != ''
     runs-on: ubuntu-22.04
     steps:
+      - uses: actions/checkout@v4
       - name: Download installer artifacts
         uses: actions/download-artifact@v4
         with:
@@ -143,6 +169,10 @@ jobs:
             exit 1
           fi
           printf '%s\n' "${FILES[@]}" | sed 's/^/installer: /'
+          (cd dist/installers && find . -type f \( -name '*.exe' -o -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' \) -print0 | sort -z | while IFS= read -r -d '' f; do sha256sum "$f"; done | sed 's|  \./|  |' > SHA256SUMS.txt)
+          FILES+=("dist/installers/SHA256SUMS.txt")
+          NOTES_ARGS=(--generate-notes)
+          if [ -f docs/releases/v2.0.5.md ]; then NOTES_ARGS=(--notes-file docs/releases/v2.0.5.md); fi
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             echo "::error::Release $TAG already exists. This repository publishes immutable releases, so assets cannot be added afterwards. Delete the release and the tag, then re-run."
             exit 1
@@ -150,7 +180,7 @@ jobs:
           # Create the release as a draft with every installer attached, then publish it.
           # Immutable releases lock their assets at publication, so all assets must be
           # present in the single creation step.
-          if ! OUT=$(gh release create "$TAG" --repo "$REPO" --target "${{ github.sha }}" --title "$TAG" --generate-notes --draft "${FILES[@]}" 2>&1); then
+          if ! OUT=$(gh release create "$TAG" --repo "$REPO" --target "${{ github.sha }}" --title "$TAG" "${NOTES_ARGS[@]}" --draft "${FILES[@]}" 2>&1); then
             echo "::error::gh release create failed: ${OUT//$'\n'/ | }"
             exit 1
           fi

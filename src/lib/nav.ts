@@ -7,12 +7,13 @@ export type PageKey =
   | 'diagnostics'
   | 'settings';
 
-export const PAGE_TITLES: Record<PageKey, string> = {
-  dashboard: 'داشبورد',
-  printers: 'پرینترهای من',
-  add: 'افزودن پرینتر',
-  details: 'جزئیات پرینتر',
-  queue: 'صف چاپ',
-  diagnostics: 'عیب‌یابی',
-  settings: 'تنظیمات',
+/** i18n keys for page titles — rendered through `t(...)` so the breadcrumb follows the locale. */
+export const PAGE_TITLE_KEYS: Record<PageKey, string> = {
+  dashboard: 'nav.home',
+  printers: 'nav.printers',
+  add: 'nav.addPrinter',
+  details: 'nav.details',
+  queue: 'nav.queue',
+  diagnostics: 'nav.diagnostics',
+  settings: 'nav.settings',
 };

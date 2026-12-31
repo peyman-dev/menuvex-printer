@@ -95,6 +95,76 @@ async fn discover_bluetooth() -> Result<Vec<menuvex_agent::bluetooth::Discovered
 fn bluetooth_status() -> menuvex_agent::bluetooth::platform::BluetoothSupport {
     menuvex_agent::bluetooth::platform::support()
 }
+/// USB subsystem status for Diagnostics: whether direct USB (libusb) is compiled into *this*
+/// build. Since v2.0.5 it always is in production builds; reporting it honestly (instead of
+/// failing discovery later) is what prevents a recurrence of LIBUSB_FEATURE_DISABLED reaching
+/// a customer.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UsbSupport {
+    compiled_in: bool,
+    detail: String,
+    os: &'static str,
+}
+#[tauri::command]
+fn usb_status() -> UsbSupport {
+    UsbSupport {
+        compiled_in: cfg!(feature = "libusb"),
+        detail: if cfg!(feature = "libusb") {
+            "Direct USB (libusb) transport is compiled into this build: USB printer-class devices are enumerated, opened and written with bounded deadlines.".into()
+        } else {
+            "Direct USB (libusb) is NOT compiled into this build. On Linux the agent can still list USB printers via sysfs as detected-but-not-accessible; printing needs an OS print queue or a build compiled with --features libusb.".into()
+        },
+        os: menuvex_agent::platform::os_name(),
+    }
+}
+/// Host facts (OS + architecture + Linux distro) for the Home/Diagnostics screens.
+#[tauri::command]
+fn host_info() -> menuvex_agent::platform::HostInfo {
+    menuvex_agent::platform::host_info()
+}
+/// One parallel discovery sweep across USB, LAN, OS queues and Bluetooth for the Home
+/// screen. Desktop-only (like Bluetooth discovery): a paired website must not be able to
+/// scan the operator's radios, USB bus or LAN. Bounded so the window can never spin forever.
+#[tauri::command]
+async fn discover_all() -> Result<printers::discovery::UnifiedDiscovery> {
+    let found = tokio::time::timeout(
+        std::time::Duration::from_secs(75),
+        tauri::async_runtime::spawn_blocking(printers::discovery::discover_all),
+    )
+    .await;
+    match found {
+        Ok(Ok(result)) => Ok(result),
+        Ok(Err(_)) => Err(AgentError::internal("printer discovery did not complete")),
+        Err(_) => Err(AgentError::new(
+            "DISCOVERY_TIMEOUT",
+            "Printer discovery timed out; unplug and reconnect USB devices, then retry",
+        )),
+    }
+}
+/// Local-window-only pairing information for the Home screen: connection URL + the pairing
+/// key + whether this key was just generated (so the UI copies it to the clipboard exactly
+/// once). This is a desktop command, never a WebSocket command — a website can never read
+/// the secret. The secret is never logged.
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PairingInfo {
+    port: u16,
+    secret: String,
+    generated_new: bool,
+    url: String,
+}
+#[tauri::command]
+fn pairing_info(state: tauri::State<'_, Arc<State>>) -> Result<PairingInfo> {
+    let config = state.config()?;
+    let generated_new = state.pairing_key_new.swap(false, Ordering::SeqCst);
+    Ok(PairingInfo {
+        port: config.port,
+        secret: lock(&state.secret, "secret").reveal(),
+        generated_new,
+        url: format!("ws://127.0.0.1:{}", config.port),
+    })
+}
 /// Snapshot diagnostics for the Diagnostics page: live statuses + persisted job history,
 /// classified by the shared Diagnostics Engine. Desktop-only (reads local state directly).
 #[tauri::command]
@@ -109,6 +179,7 @@ fn diagnostics(
         &statuses,
         &jobs,
         cfg!(feature = "bluetooth"),
+        cfg!(feature = "libusb"),
     ))
 }
 /// Retry a failed (but not uncertain) job; dispatch wakes the queue worker.
@@ -168,6 +239,14 @@ fn pairing_secret(state: tauri::State<'_, Arc<State>>) -> String {
 fn rotate_secret(state: tauri::State<'_, Arc<State>>) -> Result<()> {
     lock(&state.secret, "secret").rotate()?;
     state.epoch.fetch_add(1, Ordering::SeqCst);
+    // The rotated key is new pairing material: flag it so the Home screen copies it once,
+    // exactly like a first-launch key. The secret value itself is never logged.
+    state.pairing_key_new.store(true, Ordering::SeqCst);
+    tracing::info!(
+        target: "security",
+        event = "PAIRING_KEY_ROTATED",
+        "pairing key rotated by the local operator; existing website sessions were disconnected"
+    );
     Ok(())
 }
 #[tauri::command]
@@ -285,6 +364,24 @@ fn stop(app: tauri::AppHandle, restart: bool) {
     });
 }
 fn main() {
+    // `--capabilities` prints the compiled-in transports as JSON and exits. Support and CI
+    // use it to prove a shipped binary really contains direct USB/Bluetooth (the v2.0.5
+    // regression this guards: installers built without `--features libusb`).
+    if std::env::args().any(|arg| arg == "--capabilities") {
+        println!(
+            "{}",
+            serde_json::json!({
+                "version": env!("CARGO_PKG_VERSION"),
+                "desktop": true,
+                "libusb": cfg!(feature = "libusb"),
+                "bluetooth": cfg!(feature = "bluetooth"),
+                "os": std::env::consts::OS,
+                "arch": std::env::consts::ARCH,
+                "archDisplay": menuvex_agent::platform::arch_display_name(),
+            })
+        );
+        return;
+    }
     // Backtraces in the daily log are the only way to diagnose a field failure; opt in unless
     // the operator already set the variable.
     if std::env::var_os("RUST_BACKTRACE").is_none() {
@@ -320,6 +417,7 @@ fn main() {
                 Some(vec!["--background"])
             )
         )
+        .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(
             tauri::generate_handler![
                 local_command,
@@ -335,6 +433,10 @@ fn main() {
                 test_raw_print,
                 discover_bluetooth,
                 bluetooth_status,
+                usb_status,
+                host_info,
+                discover_all,
+                pairing_info,
                 diagnostics,
                 retry_job
             ]
@@ -374,7 +476,22 @@ fn main() {
                     tracing::warn!("autostart registration failed; use Settings to retry");
                 }
             }
-            let state = State::new(store, Secret::load()?, Arc::new(HardwareTransport));
+            let (secret, pairing_generated_new) = Secret::load_with_status()?;
+            let state = State::new(store, secret, Arc::new(HardwareTransport));
+            if pairing_generated_new {
+                state.pairing_key_new.store(true, Ordering::SeqCst);
+                tracing::info!(
+                    target: "security",
+                    event = "PAIRING_KEY_GENERATED",
+                    "a new pairing key was generated and stored in the OS credential store; the home screen will copy it once (existing keys are never regenerated)"
+                );
+            } else {
+                tracing::info!(
+                    target: "security",
+                    event = "PAIRING_KEY_LOADED",
+                    "existing pairing key loaded from secure storage (not regenerated)"
+                );
+            }
             app.manage(state.clone());
             let menu = Menu::with_items(
                 app,

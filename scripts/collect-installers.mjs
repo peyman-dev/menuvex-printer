@@ -11,9 +11,22 @@ const targets = {
     architecture: 'x64',
     bundles: [{ directory: 'nsis', extension: '.exe', suffix: '-setup.exe' }],
   },
+  'aarch64-pc-windows-msvc': {
+    platform: 'windows',
+    architecture: 'arm64',
+    bundles: [{ directory: 'nsis', extension: '.exe', suffix: '-setup.exe' }],
+  },
   'x86_64-unknown-linux-gnu': {
     platform: 'linux',
     architecture: 'x64',
+    bundles: [
+      { directory: 'deb', extension: '.deb', suffix: '.deb' },
+      { directory: 'appimage', extension: '.AppImage', suffix: '.AppImage' },
+    ],
+  },
+  'aarch64-unknown-linux-gnu': {
+    platform: 'linux',
+    architecture: 'arm64',
     bundles: [
       { directory: 'deb', extension: '.deb', suffix: '.deb' },
       { directory: 'appimage', extension: '.AppImage', suffix: '.AppImage' },

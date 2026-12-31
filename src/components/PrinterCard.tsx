@@ -7,10 +7,11 @@ import {
   stateLabel,
   stateTone,
 } from '../lib/devices';
+import { useI18n, type TFunction } from '../i18n';
 
 const TONE_CLASS = { ok: 'online', warn: 'warning', error: 'offline', muted: 'unknown' } as const;
 
-function subtitle(p: Printer): string {
+function subtitle(p: Printer, t: TFunction): string {
   const kind = effectiveKind(p);
   const queueName = spoolerQueueName(p.connection);
   if (kind === 'network' && p.connection.type === 'network') {
@@ -23,7 +24,7 @@ function subtitle(p: Printer): string {
     return `Bluetooth LE · ${p.device?.platformId ?? ''}`;
   }
   if (queueName !== undefined) {
-    return `صف سیستم‌عامل · ${queueName}`;
+    return `${t('kind.spooler')} · ${queueName}`;
   }
   if (p.connection.type === 'usb') {
     return `USB · ${p.connection.vendorId.toString(16)}:${p.connection.productId.toString(16)}`;
@@ -46,6 +47,7 @@ export function PrinterCard({
   onDetails?: () => void;
   disabled: boolean;
 }) {
+  const { t, formatNumber } = useI18n();
   const state = connectionStateOf(p);
   return (
     <article className="printer-card">
@@ -53,33 +55,41 @@ export function PrinterCard({
         <span className="printer-icon">▤</span>
         <div>
           <h3>{p.name}</h3>
-          <span className="mono muted">{subtitle(p)}</span>
+          <span className="mono muted" dir="ltr">
+            {subtitle(p, t)}
+          </span>
         </div>
         <span className={`tag ${TONE_CLASS[stateTone(state)]}`}>
           <span className="dot" />
-          {stateLabel(state)}
+          {stateLabel(state, t)}
         </span>
       </div>
       <div className="profile">
-        <span>{kindLabel(p)}</span>
-        <span>{p.paperMm} میلی‌متر</span>
-        <span>{p.widthDots} dots</span>
-        <span>{p.copies} نسخه</span>
+        <span>{kindLabel(p, t)}</span>
+        <span>
+          {formatNumber(p.paperMm)} {t('common.paper')}
+        </span>
+        <span>
+          {formatNumber(p.widthDots)} {t('common.dots')}
+        </span>
+        <span>
+          {formatNumber(p.copies)} {t('common.copies')}
+        </span>
       </div>
       <div className="card-actions">
         <button disabled={disabled} onClick={onTest}>
-          چاپ آزمایشی ↗
+          {t('home.testPrint')} ↗
         </button>
         <button className="subtle" disabled={disabled} onClick={onProbe}>
-          بررسی اتصال
+          {t('common.checkConnection')}
         </button>
         {onDetails && (
           <button className="subtle" disabled={disabled} onClick={onDetails}>
-            جزئیات
+            {t('nav.details')}
           </button>
         )}
         <button className="subtle" disabled={disabled} onClick={onEdit}>
-          تنظیمات
+          {t('settings.title')}
         </button>
       </div>
     </article>

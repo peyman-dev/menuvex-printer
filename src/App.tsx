@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import type { AgentStatus, Printer, PrintJob } from '../sdk/src/types';
-import { api, desktop, errorText, type Config } from './lib/agent';
-import { PAGE_TITLES, type PageKey } from './lib/nav';
+import { api, APP_VERSION, desktop, type Config } from './lib/agent';
+import { PAGE_TITLE_KEYS, type PageKey } from './lib/nav';
+import { describeAgentError, toErrorLike, type DescribedError } from './i18n/errors';
+import { useI18n } from './i18n';
 import { ConnectionStatus } from './components/ConnectionStatus';
 import { Icon, type IconName } from './components/ds';
 import { DashboardPage } from './pages/DashboardPage';
@@ -22,16 +24,25 @@ const emptyConfig: Config = {
   routes: [],
 };
 
-const NAV: { key: Exclude<PageKey, 'details'>; icon: IconName; label: string }[] = [
-  { key: 'dashboard', icon: 'dashboard', label: 'داشبورد' },
-  { key: 'printers', icon: 'printer', label: 'پرینترهای من' },
-  { key: 'add', icon: 'plus', label: 'افزودن پرینتر' },
-  { key: 'queue', icon: 'queue', label: 'صف چاپ' },
-  { key: 'diagnostics', icon: 'diagnostics', label: 'عیب‌یابی' },
-  { key: 'settings', icon: 'settings', label: 'تنظیمات' },
+/** The simplified v2.0.5 information architecture: Home is the control center where
+ * discovery + connection happen inline; manual adding stays one click away from Home. */
+const NAV: { key: Exclude<PageKey, 'details' | 'add'>; icon: IconName; labelKey: string }[] = [
+  { key: 'dashboard', icon: 'dashboard', labelKey: 'nav.home' },
+  { key: 'printers', icon: 'printer', labelKey: 'nav.printers' },
+  { key: 'queue', icon: 'queue', labelKey: 'nav.queue' },
+  { key: 'diagnostics', icon: 'diagnostics', labelKey: 'nav.diagnostics' },
+  { key: 'settings', icon: 'settings', labelKey: 'nav.settings' },
 ];
 
-const PAGE_KEYS: PageKey[] = ['dashboard', 'printers', 'add', 'details', 'queue', 'diagnostics', 'settings'];
+const PAGE_KEYS: PageKey[] = [
+  'dashboard',
+  'printers',
+  'add',
+  'details',
+  'queue',
+  'diagnostics',
+  'settings',
+];
 
 function initialTheme(): Theme {
   try {
@@ -42,13 +53,14 @@ function initialTheme(): Theme {
 }
 
 export default function App() {
+  const { t, locale, setLocale, formatNumber } = useI18n();
   const [page, setPage] = useState<PageKey>('dashboard');
   const [selectedPrinterId, setSelectedPrinterId] = useState('');
   const [config, setConfig] = useState<Config>(emptyConfig);
   const [printers, setPrinters] = useState<Printer[]>([]);
   const [jobs, setJobs] = useState<PrintJob[]>([]);
   const [status, setStatus] = useState<AgentStatus | null>(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<DescribedError | null>(null);
   const [busy, setBusy] = useState(false);
   const [theme, setTheme] = useState<Theme>(initialTheme);
 
@@ -75,43 +87,50 @@ export default function App() {
     setStatus(s);
   }, []);
 
+  const showError = useCallback(
+    (e: unknown) => {
+      setError(describeAgentError(toErrorLike(e), t, locale));
+    },
+    [t, locale],
+  );
+
   useEffect(() => {
-    void refresh().catch((e) => setError(errorText(e)));
+    void refresh().catch(showError);
     if (!desktop) return;
     let disposed = false;
     let cleanup: (() => void)[] = [];
     let timer: ReturnType<typeof setTimeout> | undefined;
     void Promise.all([
       listen<string>('navigate', (e) => {
-        // Tray/single-instance payloads: legacy tab names ('printers' | 'queue' |
-        // 'settings') still map onto the new pages; 'open' lands on My Printers.
-        const target = e.payload === 'open' ? 'printers' : e.payload;
+        // Tray/single-instance payloads: 'open' lands on Home; legacy tab names map onto
+        // the simplified pages.
+        const target = e.payload === 'open' ? 'dashboard' : e.payload;
         if ((PAGE_KEYS as string[]).includes(target)) setPage(target as PageKey);
       }),
       listen('agent-event', () => {
         clearTimeout(timer);
-        timer = setTimeout(() => void refresh().catch((e) => setError(errorText(e))), 150);
+        timer = setTimeout(() => void refresh().catch(showError), 150);
       }),
     ]).then((f) => {
       if (disposed) f.forEach((fn) => fn());
       else cleanup = f;
     });
-    const initial = setTimeout(() => void refresh().catch((e) => setError(errorText(e))), 1200);
+    const initial = setTimeout(() => void refresh().catch(showError), 1200);
     return () => {
       disposed = true;
       cleanup.forEach((f) => f());
       clearTimeout(timer);
       clearTimeout(initial);
     };
-  }, [refresh]);
+  }, [refresh, showError]);
 
   function run(f: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
-    setError('');
+    setError(null);
     void f()
       .then(refresh)
-      .catch((e) => setError(errorText(e)))
+      .catch(showError)
       .finally(() => setBusy(false));
   }
 
@@ -127,6 +146,9 @@ export default function App() {
 
   const pending = jobs.filter((j) => j.status === 'queued' || j.status === 'printing').length;
   const failed = jobs.filter((j) => j.status === 'failed').length;
+  const serverError = status?.serverError
+    ? describeAgentError({ code: status.serverError.split(':')[0] }, t, locale)
+    : null;
 
   return (
     <div className="app">
@@ -137,8 +159,8 @@ export default function App() {
             MenuVex<small>PRINTER PLATFORM</small>
           </div>
         </div>
-        <div className="workspace-label">فضای چاپ شما</div>
-        <nav aria-label="صفحات اصلی">
+        <div className="workspace-label">{t('app.workspace')}</div>
+        <nav aria-label={t('app.workspace')}>
           {NAV.map((item) => (
             <button
               className={page === item.key ? 'active' : ''}
@@ -149,35 +171,33 @@ export default function App() {
               <span className="nav-icon">
                 <Icon name={item.icon} />
               </span>
-              {item.label}
-              {item.key === 'queue' && pending > 0 && <b>{pending.toLocaleString('fa-IR')}</b>}
-              {item.key === 'diagnostics' && failed > 0 && <b>{failed.toLocaleString('fa-IR')}</b>}
-              {item.key === 'printers' && printers.length > 0 && <b>{printers.length.toLocaleString('fa-IR')}</b>}
+              {t(item.labelKey)}
+              {item.key === 'queue' && pending > 0 && <b>{formatNumber(pending)}</b>}
+              {item.key === 'diagnostics' && failed > 0 && <b>{formatNumber(failed)}</b>}
+              {item.key === 'printers' && printers.length > 0 && (
+                <b>{formatNumber(printers.length)}</b>
+              )}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
           <div className="local-icon">⌁</div>
-          <strong>محلی. امن. همیشه آماده.</strong>
-          <p>
-            چاپ مستقیم از MenuVex
-            <br />
-            بدون واسطهٔ ابری اجباری
-          </p>
-          <span className="mono">v2.0.0</span>
+          <strong>{t('app.localNote')}</strong>
+          <p>{t('app.localNoteSub')}</p>
+          <span className="mono">v{APP_VERSION}</span>
         </div>
       </aside>
       <main>
         <header>
           <span className="breadcrumb">
-            MenuVex <span>/</span> {PAGE_TITLES[page]}
+            MenuVex <span>/</span> {t(PAGE_TITLE_KEYS[page])}
           </span>
           <div className="header-actions">
             <button
               type="button"
               className="btn btn-ghost btn-sm theme-toggle"
-              aria-label={theme === 'dark' ? 'تم روشن' : 'تم تیره'}
-              title={theme === 'dark' ? 'تم روشن' : 'تم تیره'}
+              aria-label={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
+              title={theme === 'dark' ? t('header.themeLight') : t('header.themeDark')}
               onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
             >
               <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={17} />
@@ -188,22 +208,35 @@ export default function App() {
         <div className="content">
           {!desktop && (
             <div className="notice">
-              <strong>این صفحه پیش‌نمایش رابط است.</strong> اتصال به سخت‌افزار و keychain در مرورگر
-              در دسترس نیست. برای استفاده واقعی برنامه Tauri را اجرا کنید؛ هیچ پرینتر یا job ساختگی
-              نمایش داده نمی‌شود.
+              <strong>{t('app.previewTitle')}</strong> {t('app.previewBody')}
             </div>
           )}
           {error && (
             <div role="alert" className="notice error">
-              {error}
-              <button className="subtle" onClick={() => setError('')}>
+              <strong>{error.title}</strong>
+              {error.solution && <span> {error.solution}</span>}
+              {error.technical && (
+                <details>
+                  <summary>{t('app.technicalDetails')}</summary>
+                  <span className="mono-ltr" dir="ltr">
+                    {error.technical}
+                  </span>
+                </details>
+              )}
+              <button className="subtle" onClick={() => setError(null)}>
                 ×
               </button>
             </div>
           )}
-          {status?.serverError && (
-            <div role="alert" className="notice error" dir="ltr">
-              {status.serverError}
+          {serverError && status?.serverError && (
+            <div role="alert" className="notice error">
+              <strong>{serverError.title}</strong>
+              <details>
+                <summary>{t('app.technicalDetails')}</summary>
+                <span className="mono-ltr" dir="ltr">
+                  {status.serverError}
+                </span>
+              </details>
             </div>
           )}
 
@@ -214,7 +247,8 @@ export default function App() {
               status={status}
               busy={busy}
               desktop={desktop}
-              onNavigate={setPage}
+              config={config}
+              onNavigate={(p) => setPage(p)}
               onRefresh={() => run(refresh)}
             />
           )}
@@ -278,11 +312,13 @@ export default function App() {
               disabled={!desktop || busy}
               theme={theme}
               onThemeChange={setTheme}
+              locale={locale}
+              onLocaleChange={setLocale}
             />
           )}
 
           <footer>
-            <span>تمام ارتباط سخت‌افزاری روی همین دستگاه انجام می‌شود.</span>
+            <span>{t('app.footer')}</span>
             <span className="mono">ESC/POS · USB · LAN · Bluetooth</span>
           </footer>
         </div>

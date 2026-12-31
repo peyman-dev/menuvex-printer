@@ -22,6 +22,9 @@ pub struct State {
     pub stopping: AtomicBool,
     pub worker_done: AtomicBool,
     pub ready: AtomicBool,
+    /// Set when the pairing key was generated (or rotated) and the desktop window has not yet
+    /// consumed the "copy the new key once" notification. Read-and-clear via `pairing_info`.
+    pub pairing_key_new: AtomicBool,
     pub server_error: Mutex<Option<String>>,
     pub statuses: Mutex<HashMap<String, String>>,
     pub active: Mutex<Option<String>>,
@@ -123,6 +126,7 @@ impl State {
             stopping: AtomicBool::new(false),
             worker_done: AtomicBool::new(false),
             ready: AtomicBool::new(false),
+            pairing_key_new: AtomicBool::new(false),
             server_error: Mutex::new(None),
             statuses: Mutex::new(HashMap::new()),
             active: Mutex::new(None),
@@ -836,6 +840,11 @@ mod test_print_tests {
             panic!("simulated failure inside a guarded section");
         }));
         assert!(panicked.is_err());
+        assert!(mutex.is_poisoned(), "the fixture must actually be poisoned");
+        assert_eq!(*lock(&mutex, "unit_test"), 7);
+    }
+}
+       assert!(panicked.is_err());
         assert!(mutex.is_poisoned(), "the fixture must actually be poisoned");
         assert_eq!(*lock(&mutex, "unit_test"), 7);
     }

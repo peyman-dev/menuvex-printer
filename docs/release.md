@@ -1,6 +1,6 @@
 # Release gates and update readiness
 
-Version metadata is 1.0.0 (semantic versioning), **not evidence of a completed production release**. This checkout supplies source and native candidate build configuration. No installer binary, code-signing result, notarization result, native test result or hardware certification was generated here.
+Version metadata is 2.0.5 (see `docs/releases/v2.0.5.md` for the release notes shipped with the GitHub Release). CI builds unsigned test-candidate installers (no code-signing/notarization result, no hardware certification) — the gates below still apply before restaurant deployment.
 
 ## Blocking gates before restaurant deployment
 
