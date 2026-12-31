@@ -844,8 +844,3 @@ mod test_print_tests {
         assert_eq!(*lock(&mutex, "unit_test"), 7);
     }
 }
-       assert!(panicked.is_err());
-        assert!(mutex.is_poisoned(), "the fixture must actually be poisoned");
-        assert_eq!(*lock(&mutex, "unit_test"), 7);
-    }
-}

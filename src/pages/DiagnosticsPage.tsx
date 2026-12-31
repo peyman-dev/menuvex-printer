@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import type { Printer, PrintJob } from '../../sdk/src/types';
 import {
   api,
-  errorText,
   type BluetoothSupport,
   type DiagnosticIssue,
   type HostInfo,

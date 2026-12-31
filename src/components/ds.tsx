@@ -141,12 +141,13 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
 }
 
 export function StatusBadge({ state }: { state: ConnectionState }) {
+  const { t } = useI18n();
   const tone = stateTone(state);
   const cls = tone === 'muted' ? 'badge' : `badge badge-${tone}`;
   return (
     <span className={cls}>
       <span className="dot" />
-      {stateLabel(state)}
+      {stateLabel(state, t)}
     </span>
   );
 }
