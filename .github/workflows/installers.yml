@@ -47,7 +47,10 @@ jobs:
             target: aarch64-apple-darwin
             bundles: dmg
             label: macOS-Apple-Silicon
-          - os: macos-13
+          # Intel DMG is cross-compiled on the Apple Silicon runner: the macos-13
+          # Intel runners are retired/starved (jobs sat queued indefinitely), while
+          # Tauri + the vendored libusb/btleplug stack cross-compile cleanly.
+          - os: macos-15
             target: x86_64-apple-darwin
             bundles: dmg
             label: macOS-Intel
