@@ -3,7 +3,7 @@ import type { Printer, PrintJob, AgentStatus } from '../../sdk/src/types';
 import { localizedErrorTitle } from '../i18n/errors';
 export const desktop = isTauri();
 /** Shipped agent version (kept in sync with package.json / Cargo.toml / tauri.conf.json). */
-export const APP_VERSION = '2.0.5';
+export const APP_VERSION = '2.0.6';
 export type PrinterConfig = Omit<Printer, 'status'>;
 export interface RawPrinterSettings {
   raw_target: string | null;

@@ -98,11 +98,19 @@ jobs:
           fi
           exit $status
           CARGO_TERM_COLOR=never cargo test --manifest-path src-tauri/Cargo.toml --no-default-features --features libusb,bluetooth
-      - name: Native build candidate (not a signed production release)
+      - name: Native build candidate (signs with Authenticode when WINDOWS_CERTIFICATE_THUMBPRINT is set)
+        env:
+          WINDOWS_CERT_THUMBPRINT: ${{ secrets.WINDOWS_CERTIFICATE_THUMBPRINT }}
         shell: bash
         run: |
           set +e
-          CARGO_TERM_COLOR=never npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --features libusb,bluetooth 2>&1 | tee /tmp/tauri-build.log
+          CONFIG_ARGS=()
+          if [ -n "$WINDOWS_CERT_THUMBPRINT" ]; then
+            printf '{"bundle":{"windows":{"certificateThumbprint":"%s","timestampUrl":"http://timestamp.digicert.com","digestAlgorithm":"sha256"}}}' "$WINDOWS_CERT_THUMBPRINT" > /tmp/tauri.signing.json
+            CONFIG_ARGS=(--config /tmp/tauri.signing.json)
+            echo "Authenticode signing enabled for this build"
+          fi
+          CARGO_TERM_COLOR=never npm run tauri -- build --target ${{ matrix.target }} --bundles ${{ matrix.bundles }} --features libusb,bluetooth "${CONFIG_ARGS[@]}" 2>&1 | tee /tmp/tauri-build.log
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::error::tauri build failed (exit $status); key lines follow"
@@ -124,6 +132,8 @@ jobs:
           echo "$OUT" | grep -q '"libusb":true' || { echo "::error::libusb transport missing from $BIN build"; exit 1; }
           echo "$OUT" | grep -q '"bluetooth":true' || { echo "::error::bluetooth transport missing from $BIN build"; exit 1; }
       - name: Prepare installer-only downloads and SHA256 checksums
+        env:
+          MENUVEX_SIGN_THUMBPRINT: ${{ secrets.WINDOWS_CERTIFICATE_THUMBPRINT }}
         run: node scripts/collect-installers.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         with:

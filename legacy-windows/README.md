@@ -44,8 +44,8 @@ powershell -NoProfile -File scripts/build-legacy.ps1
 Outputs, only after tests/import audit/NSIS succeed:
 
 ```text
-dist/legacy-installers/x86/MenuVex-Printer-Agent-Legacy-2.0.5-windows7-x86-setup.exe
-dist/legacy-installers/x64/MenuVex-Printer-Agent-Legacy-2.0.5-windows7-x64-setup.exe
+dist/legacy-installers/x86/MenuVex-Printer-Agent-Legacy-2.0.6-windows7-x86-setup.exe
+dist/legacy-installers/x64/MenuVex-Printer-Agent-Legacy-2.0.6-windows7-x64-setup.exe
 ```
 
 The existing `MenuVex-Installer-Windows-x64` Actions artifact now contains the modern installer at the root and a clearly named `Legacy-Windows7/x86` / `Legacy-Windows7/x64` subdirectory. The outer artifact name describes the original modern output, not every nested candidate. Extract and distribute the correct individual installer; do not give a Windows 7 user the modern root setup.exe. Each legacy folder includes a checksum, manifest, import audit and redistribution licenses.
